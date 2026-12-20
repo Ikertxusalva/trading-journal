@@ -11,6 +11,7 @@ struct ActiveWorkoutView: View {
     @State private var confirmFinish = false
     @State private var confirmDiscard = false
     @State private var prMessage: String?
+    @State private var setsDone = 0
 
     var body: some View {
         NavigationStack {
@@ -28,9 +29,9 @@ struct ActiveWorkoutView: View {
                                     .font(.headline)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 14)
-                                    .background(RoundedRectangle(cornerRadius: 16).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [5, 5])).foregroundStyle(Color.white.opacity(0.3)))
+                                    .background(RoundedRectangle(cornerRadius: 16).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [5, 5])).foregroundStyle(Theme.fillStrong))
                             }
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Theme.textPrimary)
 
                             Button("Descartar entreno", role: .destructive) { confirmDiscard = true }
                                 .frame(maxWidth: .infinity)
@@ -54,7 +55,7 @@ struct ActiveWorkoutView: View {
                     if let prMessage {
                         Text(prMessage)
                             .font(.headline)
-                            .foregroundStyle(.black)
+                            .foregroundStyle(Theme.onInverse)
                             .padding(.horizontal, 18).padding(.vertical, 12)
                             .background(Capsule().fill(Theme.reminder))
                             .frame(maxHeight: .infinity, alignment: .top)
@@ -71,6 +72,7 @@ struct ActiveWorkoutView: View {
             }
             .animation(.spring(response: 0.35, dampingFraction: 0.85), value: restEnd)
             .animation(.spring, value: prMessage)
+            .sensoryFeedback(.success, trigger: setsDone)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -134,7 +136,7 @@ struct ActiveWorkoutView: View {
     private func handleSetDone(exerciseIndex: Int, set: SetLog) {
         guard let session = store.activeSession, session.exercises.indices.contains(exerciseIndex) else { return }
         let log = session.exercises[exerciseIndex]
-        haptic(.success)
+        setsDone += 1
         if store.isPR(exerciseID: log.exerciseID, set: set) {
             prMessage = "🏆 ¡Nueva marca en \(store.exercise(log.exerciseID)?.name ?? "")!"
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { prMessage = nil }
@@ -188,6 +190,13 @@ struct ExerciseLogCard: View {
                     Text(exercise?.name ?? "Ejercicio").font(.headline)
                     Text("\(exercise?.target ?? "") · descanso \(log.wrappedValue.restSeconds) s")
                         .font(.caption).foregroundStyle(Theme.textSecondary)
+                    if let target = log.wrappedValue.sets.first?.reps,
+                       let up = store.overloadSuggestion(for: log.wrappedValue.exerciseID, targetReps: target),
+                       !log.wrappedValue.sets.contains(where: \.done) {
+                        Label("Toca subir: \(up.clean) kg", systemImage: "arrow.up.right.circle.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.workout)
+                    }
                 }
                 Spacer()
                 Menu {
@@ -202,7 +211,7 @@ struct ExerciseLogCard: View {
                     } label: { Label("Quitar ejercicio", systemImage: "trash") }
                 } label: {
                     Image(systemName: "ellipsis").frame(width: 32, height: 32)
-                        .background(Circle().fill(Color.white.opacity(0.08)))
+                        .background(Circle().fill(Theme.fill))
                 }
             }
 
@@ -249,10 +258,10 @@ struct ExerciseLogCard: View {
                     } label: {
                         Image(systemName: "checkmark")
                             .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(set.wrappedValue.done ? .black : Theme.textSecondary)
+                            .foregroundStyle(set.wrappedValue.done ? Theme.onInverse : Theme.textSecondary)
                             .frame(width: 38, height: 34)
                             .background(RoundedRectangle(cornerRadius: 9)
-                                .fill(set.wrappedValue.done ? Theme.workout : Color.white.opacity(0.08)))
+                                .fill(set.wrappedValue.done ? Theme.workout : Theme.fill))
                     }
                     .buttonStyle(.plain)
                 }
@@ -281,9 +290,9 @@ struct ExerciseLogCard: View {
                     .foregroundStyle(Theme.textSecondary)
                 }
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.textPrimary)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Theme.textPrimary)
         .card()
         .sheet(isPresented: $showInfo) {
             if let exercise { ExerciseDetailView(exercise: exercise) }
@@ -302,7 +311,7 @@ struct NumberField: View {
             .multilineTextAlignment(.center)
             .font(.subheadline.weight(.semibold).monospacedDigit())
             .padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.08)))
+            .background(RoundedRectangle(cornerRadius: 9).fill(Theme.fill))
     }
 }
 
@@ -332,19 +341,19 @@ struct RestTimerBar: View {
                 Button("+15 s", action: onAdd)
                     .font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(Capsule().fill(Color.white.opacity(0.1)))
+                    .background(Capsule().fill(Theme.fill))
                 Button("Saltar", action: onSkip)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.black)
+                    .foregroundStyle(Theme.onInverse)
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .background(Capsule().fill(Theme.workout))
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.textPrimary)
             .padding(14)
             .background(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .fill(.ultraThinMaterial)
-                    .overlay(RoundedRectangle(cornerRadius: 22).fill(Color.black.opacity(0.4)))
+                    .overlay(RoundedRectangle(cornerRadius: 22).fill(Theme.onInverse.opacity(0.4)))
             )
             .onChange(of: remaining == 0) { _, finished in
                 if finished { onFinish() }

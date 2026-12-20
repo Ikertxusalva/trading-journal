@@ -48,29 +48,24 @@ struct WorkoutHomeView: View {
 
     private var header: some View {
         HStack(alignment: .bottom) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Entreno")
-                    .font(.system(size: 34, weight: .bold, design: .rounded))
-                Text("Planifica, entrena y mide tu progreso.")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.textSecondary)
-            }
+            ScreenHeader(title: "Entreno", subtitle: "Planifica, entrena y mide tu progreso.")
             Spacer()
             Button { showLibrary = true } label: {
                 Image(systemName: "books.vertical")
                     .frame(width: 38, height: 38)
-                    .background(Circle().fill(Color.white.opacity(0.08)))
+                    .background(Circle().fill(Theme.fill))
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.textPrimary)
+            .accessibilityLabel("Biblioteca de ejercicios")
         }
     }
 
     private var statsRow: some View {
         let lastWeight = store.data.bodyWeights.last
         return HStack(spacing: 10) {
-            StatTile(value: "\(store.workoutsThisWeek())", label: "esta semana", icon: "calendar") {}
-            StatTile(value: "\(store.workoutStreakWeeks())", label: "semanas seguidas", icon: "flame") {}
-            StatTile(value: lastWeight.map { String(format: "%.1f", $0.kg) } ?? "—", label: "kg", icon: "scalemass") {
+            StatTile(value: "\(store.workoutsThisWeek())", label: "esta semana", icon: "calendar", tint: Theme.workout) {}
+            StatTile(value: "\(store.workoutStreakWeeks())", label: "semanas seguidas", icon: "flame.fill", tint: Theme.reminder) {}
+            StatTile(value: lastWeight.map { String(format: "%.1f", $0.kg) } ?? "—", label: "kg · registrar", icon: "scalemass", tint: Theme.calendar) {
                 showWeight = true
             }
         }
@@ -109,8 +104,14 @@ struct WorkoutHomeView: View {
                 if store.activeSession == nil { store.startWorkout(from: todays.first) }
                 showActive = true
             }
+            if store.activeSession == nil, let last = store.data.sessions.max(by: { $0.start < $1.start }) {
+                SecondaryButton(title: "Repetir último: \(last.name)", systemImage: "arrow.counterclockwise") {
+                    store.repeatLastWorkout()
+                    showActive = true
+                }
+            }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Theme.textPrimary)
         .card()
     }
 
@@ -137,9 +138,9 @@ struct WorkoutHomeView: View {
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
-                    .background(Capsule().strokeBorder(Color.white.opacity(0.2)))
+                    .background(Capsule().strokeBorder(Theme.fillStrong))
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.textPrimary)
         }
     }
 
@@ -147,9 +148,32 @@ struct WorkoutHomeView: View {
     private var progressSection: some View {
         let prs = store.personalRecords()
         let weights = store.data.bodyWeights.suffix(60)
-        if !prs.isEmpty || !weights.isEmpty {
+        if !prs.isEmpty || !weights.isEmpty || !store.data.sessions.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeader(title: "Progreso")
+                let volume = store.weeklyVolume()
+                if volume.contains(where: { $0.volume > 0 }) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Volumen semanal").font(.headline)
+                            Spacer()
+                            Text("\(Int(volume.last?.volume ?? 0)) kg esta semana")
+                                .font(.caption).foregroundStyle(Theme.textSecondary)
+                        }
+                        Chart(volume) { w in
+                            BarMark(x: .value("Semana", w.week, unit: .weekOfYear), y: .value("kg", w.volume))
+                                .foregroundStyle(w.week == volume.last?.week ? Theme.workout : Theme.workout.opacity(0.35))
+                                .cornerRadius(6)
+                        }
+                        .chartXAxis {
+                            AxisMarks(values: .stride(by: .weekOfYear, count: 2)) { _ in
+                                AxisValueLabel(format: .dateTime.day().month(.abbreviated))
+                            }
+                        }
+                        .frame(height: 140)
+                    }
+                    .card()
+                }
                 if weights.count >= 2 {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
@@ -215,7 +239,7 @@ struct WorkoutHomeView: View {
                                 }
                                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.textTertiary)
                             }
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Theme.textPrimary)
                             .padding(12)
                         }
                         .buttonStyle(.plain)
@@ -255,7 +279,7 @@ struct TemplateCard: View {
                 Button(action: onEdit) {
                     Image(systemName: "ellipsis")
                         .frame(width: 32, height: 32)
-                        .background(Circle().fill(Color.white.opacity(0.08)))
+                        .background(Circle().fill(Theme.fill))
                 }
                 .buttonStyle(.plain)
             }
@@ -266,13 +290,13 @@ struct TemplateCard: View {
             Button(action: onStart) {
                 Label("Empezar", systemImage: "play.fill")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.black)
+                    .foregroundStyle(Theme.onInverse)
                     .padding(.horizontal, 16).padding(.vertical, 9)
                     .background(Capsule().fill(Theme.workout))
             }
             .pressable()
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Theme.textPrimary)
         .card()
     }
 }
@@ -298,8 +322,8 @@ struct ActivityHeatmap: View {
                             let day = start.adding(days: w * 7 + d)
                             let count = byDay[DayKey.of(day)]?.count ?? 0
                             RoundedRectangle(cornerRadius: 3)
-                                .fill(day > Date() ? Color.white.opacity(0.02) :
-                                        (count == 0 ? Color.white.opacity(0.07) : Theme.workout.opacity(min(1, 0.45 + 0.3 * Double(count)))))
+                                .fill(day > Date() ? Theme.fill.opacity(0.5) :
+                                        (count == 0 ? Theme.fill : Theme.workout.opacity(min(1, 0.45 + 0.3 * Double(count)))))
                                 .frame(width: 14, height: 14)
                         }
                     }
@@ -343,7 +367,7 @@ struct StarterPlansSheet: View {
                                 dismiss()
                             }
                         }
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.textPrimary)
                         .card()
                     }
                 }

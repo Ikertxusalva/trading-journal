@@ -26,7 +26,7 @@ struct ExerciseLibraryView: View {
             }
             ForEach(filtered) { ex in
                 Button { selected = ex } label: { ExerciseRow(exercise: ex) }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.textPrimary)
             }
         }
         .listStyle(.plain)
@@ -121,7 +121,7 @@ struct ExerciseDetailView: View {
                                 HStack(alignment: .top, spacing: 10) {
                                     Text("\(i + 1)")
                                         .font(.caption.weight(.bold))
-                                        .foregroundStyle(.black)
+                                        .foregroundStyle(Theme.onInverse)
                                         .frame(width: 22, height: 22)
                                         .background(Circle().fill(Theme.workout))
                                     Text(step).font(.subheadline)
@@ -153,7 +153,7 @@ struct ExerciseDetailView: View {
                         .card()
                     }
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.textPrimary)
                 .padding(20)
             }
             .background(Theme.background)
@@ -238,7 +238,7 @@ struct ExercisePicker: View {
                         onPick(ex)
                         dismiss()
                     } label: { ExerciseRow(exercise: ex) }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.textPrimary)
                 }
             }
             .listStyle(.plain)
@@ -280,7 +280,7 @@ struct TemplateEditor: View {
                                 Text(e)
                                     .font(.title2)
                                     .frame(width: 42, height: 42)
-                                    .background(Circle().fill(draft.emoji == e ? Color.white.opacity(0.2) : Color.clear))
+                                    .background(Circle().fill(draft.emoji == e ? Theme.fillStrong : Color.clear))
                                     .onTapGesture { draft.emoji = e }
                             }
                         }

@@ -625,12 +625,12 @@ final class AppStore: ObservableObject {
     }
 
     /// Volumen total (kg) por semana, últimas `weeks` semanas.
-    func weeklyVolume(weeks: Int = 8) -> [(week: Date, volume: Double)] {
+    func weeklyVolume(weeks: Int = 8) -> [WeekVolume] {
         let start = Date().startOfWeek
         return (0..<weeks).reversed().map { i in
             let w = start.adding(days: -7 * i)
             let v = data.sessions.filter { $0.start >= w && $0.start < w.adding(days: 7) }.reduce(0) { $0 + $1.volume }
-            return (w, v)
+            return WeekVolume(week: w, volume: v)
         }
     }
 
@@ -723,6 +723,12 @@ final class AppStore: ObservableObject {
                           progress: total == 0 ? 0 : Double(done) / Double(total),
                           remaining: total - done)
     }
+}
+
+struct WeekVolume: Identifiable {
+    var week: Date
+    var volume: Double
+    var id: Date { week }
 }
 
 struct PersonalRecord: Identifiable {

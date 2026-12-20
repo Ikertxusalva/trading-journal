@@ -18,13 +18,7 @@ struct CalendarScreen: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Agenda")
-                            .font(.system(size: 34, weight: .bold, design: .rounded))
-                        Text("Por día, semana o mes. Todo sincronizado.")
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.textSecondary)
-                    }
+                    ScreenHeader(title: "Agenda", subtitle: "Por día, semana o mes. Todo sincronizado.")
 
                     modePicker
                     navigator
@@ -32,6 +26,14 @@ struct CalendarScreen: View {
                     switch mode {
                     case .month:
                         MonthGrid(month: anchor, selected: $selected)
+                            .gesture(
+                                DragGesture(minimumDistance: 30).onEnded { v in
+                                    guard abs(v.translation.width) > abs(v.translation.height) else { return }
+                                    withAnimation(.snappy) { shift(v.translation.width < 0 ? 1 : -1) }
+                                }
+                            )
+                            .id(anchor.startOfMonth)
+                            .transition(.opacity)
                         dayList(selected)
                     case .week:
                         weekList
@@ -48,17 +50,32 @@ struct CalendarScreen: View {
             .background(Theme.background)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { creating = true } label: {
+                    Menu {
+                        Button { creating = true } label: { Label("Escribir rápido", systemImage: "sparkles") }
+                        Button { editing = CalendarEvent(title: "", start: defaultStart, end: defaultStart.addingTimeInterval(3600)) } label: {
+                            Label("Evento detallado", systemImage: "calendar.badge.plus")
+                        }
+                    } label: {
                         Image(systemName: "plus")
                             .frame(width: 34, height: 34)
-                            .background(Circle().fill(Color.white.opacity(0.1)))
+                            .background(Circle().fill(Theme.fill))
+                    } primaryAction: {
+                        creating = true
                     }
+                    .accessibilityLabel("Añadir")
                 }
             }
             .sheet(item: $editing) { EventEditor(event: $0, defaultDate: selected) }
-            .sheet(isPresented: $creating) { EventEditor(event: nil, defaultDate: mode == .month ? selected : anchor) }
+            .sheet(isPresented: $creating) { SmartCaptureSheet(defaultDate: mode == .day ? anchor : selected) }
+            .sensoryFeedback(.selection, trigger: selected)
             .navigationDestination(isPresented: $showReminders) { RemindersScreen() }
         }
+    }
+
+    private var defaultStart: Date {
+        let base = mode == .day ? anchor : selected
+        let h = min(22, Calendar.app.component(.hour, from: Date()) + 1)
+        return Calendar.app.date(bySettingHour: h, minute: 0, second: 0, of: base) ?? base
     }
 
     private var modePicker: some View {
@@ -71,14 +88,14 @@ struct CalendarScreen: View {
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
-                        .foregroundStyle(mode == m ? .black : .white)
-                        .background(Capsule().fill(mode == m ? Color.white : Color.clear))
+                        .foregroundStyle(mode == m ? Theme.onInverse : Theme.textPrimary)
+                        .background(Capsule().fill(mode == m ? Theme.inverse : Color.clear))
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(4)
-        .background(Capsule().fill(Color.white.opacity(0.08)))
+        .background(Capsule().fill(Theme.fill))
     }
 
     private var title: String {
@@ -114,9 +131,9 @@ struct CalendarScreen: View {
             }
             .font(.subheadline.weight(.semibold))
             .padding(.horizontal, 12).padding(.vertical, 6)
-            .background(Capsule().strokeBorder(Color.white.opacity(0.2)))
+            .background(Capsule().strokeBorder(Theme.fillStrong))
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Theme.textPrimary)
     }
 
     private func dayList(_ date: Date) -> some View {
@@ -126,7 +143,8 @@ struct CalendarScreen: View {
                 .foregroundStyle(Theme.textSecondary)
             let items = store.agenda(on: date)
             if items.isEmpty {
-                DashedEmptyState(text: "Sin planes. Toca + para añadir.", height: 90)
+                DashedEmptyState(text: "Sin planes este día", systemImage: "calendar",
+                                 height: 120, actionTitle: "Añadir") { creating = true }
             } else {
                 VStack(spacing: 0) {
                     ForEach(items) { item in
@@ -157,7 +175,7 @@ struct CalendarScreen: View {
                         if day.isSameDay(Date()) {
                             Text("Hoy").font(.caption.weight(.bold))
                                 .padding(.horizontal, 8).padding(.vertical, 3)
-                                .background(Capsule().fill(Theme.accent)).foregroundStyle(.black)
+                                .background(Capsule().fill(Theme.accent)).foregroundStyle(Theme.onInverse)
                         }
                         Spacer()
                         Button {
@@ -194,7 +212,7 @@ struct CalendarScreen: View {
         Button { showReminders = true } label: {
             HStack {
                 Image(systemName: "bell.badge")
-                    .foregroundStyle(.black)
+                    .foregroundStyle(Theme.onInverse)
                     .frame(width: 36, height: 36)
                     .background(Circle().fill(Theme.reminder))
                 VStack(alignment: .leading) {
@@ -205,7 +223,7 @@ struct CalendarScreen: View {
                 Spacer()
                 Image(systemName: "chevron.right").foregroundStyle(Theme.textTertiary)
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.textPrimary)
             .card(padding: 14, radius: 20)
         }
         .pressable()
@@ -267,16 +285,16 @@ struct MonthGrid: View {
                     .font(.system(size: 15, weight: isToday ? .bold : .medium, design: .rounded))
                 HStack(spacing: 2) {
                     ForEach(Array(items.prefix(3).enumerated()), id: \.offset) { _, item in
-                        Circle().fill(isSel ? Color.black : Theme.color(item.colorIndex)).frame(width: 4, height: 4)
+                        Circle().fill(isSel ? Theme.onInverse : Theme.color(item.colorIndex)).frame(width: 4, height: 4)
                     }
                 }
                 .frame(height: 4)
             }
             .frame(maxWidth: .infinity, minHeight: 46)
-            .foregroundStyle(isSel ? .black : .white)
+            .foregroundStyle(isSel ? Theme.onInverse : Theme.textPrimary)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isSel ? Color.white : (isToday ? Color.white.opacity(0.12) : Color.white.opacity(0.03)))
+                    .fill(isSel ? Theme.inverse : (isToday ? Theme.fillStrong : Theme.fill.opacity(0.5)))
             )
         }
         .buttonStyle(.plain)
@@ -325,7 +343,7 @@ struct DayHoursView: View {
                             Text(ev.title).font(.caption.weight(.semibold))
                             Text("\(ev.start.timeString) – \(ev.end.timeString)").font(.caption2)
                         }
-                        .foregroundStyle(.black)
+                        .foregroundStyle(Theme.onInverse)
                         .padding(6)
                         .frame(maxWidth: .infinity, alignment: .topLeading)
                         .frame(height: dur / 60 * hourHeight - 2, alignment: .top)
@@ -362,7 +380,8 @@ struct EventEditor: View {
     @State private var draft: CalendarEvent
 
     init(event: CalendarEvent?, defaultDate: Date) {
-        original = event
+        // Un evento sin título es uno nuevo con valores precargados.
+        original = (event?.title.isEmpty == false) ? event : nil
         let c = Calendar.app
         let hour = min(22, c.component(.hour, from: Date()) + 1)
         let start = c.date(bySettingHour: hour, minute: 0, second: 0, of: defaultDate) ?? defaultDate
@@ -445,7 +464,9 @@ struct ColorPickerRow: View {
                 Circle()
                     .fill(Theme.color(i))
                     .frame(width: 30, height: 30)
-                    .overlay(Circle().strokeBorder(.white, lineWidth: selection == i ? 3 : 0))
+                    .overlay(Circle().strokeBorder(Theme.inverse, lineWidth: selection == i ? 3 : 0))
+                    .accessibilityLabel("Color \(i + 1)")
+                    .accessibilityAddTraits(selection == i ? .isSelected : [])
                     .onTapGesture { selection = i }
             }
         }

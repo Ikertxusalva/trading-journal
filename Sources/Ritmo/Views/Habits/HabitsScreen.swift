@@ -71,6 +71,7 @@ struct HabitsScreen: View {
         .sheet(item: $editingHabit) { HabitEditor(habit: $0) }
         .sheet(isPresented: $creatingHabit) { HabitEditor(habit: nil) }
         .sheet(item: $challengeLength) { ChallengeSheet(length: $0) }
+        .sensoryFeedback(.impact(weight: .medium), trigger: challengeLength)
     }
 
     private var challengeGrid: some View {
@@ -102,7 +103,7 @@ struct BigActionCard: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.textPrimary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 26)
             .padding(.horizontal, 22)
@@ -186,7 +187,7 @@ struct RoutineCard: View {
                     .font(.system(size: 30))
                     .foregroundStyle(progress >= 1 ? Theme.accent : .white)
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.textPrimary)
             .card(padding: 16)
         }
         .pressable()
@@ -231,7 +232,7 @@ struct RoutineRunView: View {
                                         Spacer()
                                         Text("\(step.minutes) min").font(.caption).foregroundStyle(Theme.textSecondary)
                                     }
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(Theme.textPrimary)
                                     .padding(14)
                                 }
                                 .buttonStyle(.plain)
@@ -291,7 +292,7 @@ struct ScheduledRoutinesSheet: View {
                                         }
                                     }
                                 }
-                                .foregroundStyle(.white)
+                                .foregroundStyle(Theme.textPrimary)
                             }
                         }
                     }
@@ -503,11 +504,11 @@ struct HabitHeatmap: View {
     }
 
     private func color(for day: Date) -> Color {
-        if day > Date() { return Color.white.opacity(0.03) }
+        if day > Date() { return Theme.fill.opacity(0.5) }
         let due = store.data.habits.filter { store.isHabitDue($0, on: day) && $0.createdAt.startOfDay <= day }
-        guard !due.isEmpty else { return Color.white.opacity(0.06) }
+        guard !due.isEmpty else { return Theme.fill }
         let ratio = Double(due.filter { store.habitValue($0, on: day) >= $0.target }.count) / Double(due.count)
-        return ratio == 0 ? Color.white.opacity(0.06) : Theme.habit.opacity(0.25 + 0.75 * ratio)
+        return ratio == 0 ? Theme.fill : Theme.habit.opacity(0.25 + 0.75 * ratio)
     }
 }
 
@@ -520,6 +521,7 @@ struct ChallengeSheet: View {
     @State private var title = ""
     @State private var rules: [String] = ["Sin redes sociales", "Entrenar 30 min", "Leer 10 páginas"]
     @State private var newRule = ""
+    @State private var dayTaps = 0
 
     var body: some View {
         NavigationStack {
@@ -569,7 +571,7 @@ struct ChallengeSheet: View {
             TextField("Nombre del reto", text: $title)
                 .font(.title3.weight(.semibold))
                 .padding(14)
-                .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.06)))
+                .background(RoundedRectangle(cornerRadius: 14).fill(Theme.fill))
             Text("Reglas diarias").font(.headline)
             ForEach(rules, id: \.self) { rule in
                 HStack {
@@ -586,13 +588,14 @@ struct ChallengeSheet: View {
                 Button(action: addRule) { Image(systemName: "plus.circle.fill") }
             }
             .padding(12)
-            .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.06)))
+            .background(RoundedRectangle(cornerRadius: 12).fill(Theme.fill))
 
             PrimaryButton(title: "Empezar reto", systemImage: "flag.checkered", tint: Theme.accent) {
                 addRule()
                 store.start(Challenge(length: length,
                                       title: title.isEmpty ? "Reto de \(length.title.lowercased())" : title,
                                       rules: rules, startDate: Date()))
+                store.show("¡Reto iniciado! A por ello.", icon: "flag.checkered")
             }
             .padding(.top, 8)
         }
@@ -620,7 +623,7 @@ struct ChallengeSheet: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(c.rules, id: \.self) { rule in
-                    Label(rule, systemImage: "checkmark.circle").foregroundStyle(.white)
+                    Label(rule, systemImage: "checkmark.circle").foregroundStyle(Theme.textPrimary)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -633,13 +636,14 @@ struct ChallengeSheet: View {
                     let future = day > Date()
                     Button {
                         store.toggleChallengeDay(c, date: day)
+                        dayTaps += 1
                     } label: {
                         Text("\(i + 1)")
                             .font(.caption.weight(.semibold))
                             .frame(maxWidth: .infinity, minHeight: 34)
-                            .foregroundStyle(done ? .black : .white)
+                            .foregroundStyle(done ? Theme.onInverse : Theme.textPrimary)
                             .background(RoundedRectangle(cornerRadius: 9)
-                                .fill(done ? Theme.accent : Color.white.opacity(future ? 0.03 : 0.08)))
+                                .fill(done ? Theme.accent : (future ? Theme.fill.opacity(0.5) : Theme.fill)))
                     }
                     .buttonStyle(.plain)
                     .disabled(future)
@@ -648,9 +652,13 @@ struct ChallengeSheet: View {
 
             let todayDone = c.completedDays.contains(DayKey.of(Date()))
             PrimaryButton(title: todayDone ? "Hoy completado ✓" : "He cumplido hoy",
-                          systemImage: todayDone ? nil : "checkmark", tint: todayDone ? Theme.cardHighlight : Theme.accent) {
+                          systemImage: todayDone ? nil : "checkmark",
+                          tint: todayDone ? Theme.fillStrong : Theme.accent,
+                          foreground: todayDone ? Theme.textPrimary : Theme.onInverse) {
                 store.toggleChallengeDay(c)
+                dayTaps += 1
             }
+            .sensoryFeedback(.success, trigger: dayTaps)
             Button("Abandonar reto", role: .destructive) { store.abandon(c) }
                 .font(.subheadline)
         }
@@ -670,8 +678,8 @@ struct WeekdayPicker: View {
                 Text(Weekdays.short(wd))
                     .font(.subheadline.weight(.semibold))
                     .frame(width: 34, height: 34)
-                    .foregroundStyle(on ? .black : .white)
-                    .background(Circle().fill(on ? Color.white : Color.white.opacity(0.08)))
+                    .foregroundStyle(on ? Theme.onInverse : Theme.textPrimary)
+                    .background(Circle().fill(on ? Theme.inverse : Theme.fill))
                     .onTapGesture {
                         if on { selection.remove(wd) } else { selection.insert(wd) }
                     }
@@ -693,8 +701,8 @@ struct IconPickerRow: View {
                 ForEach(icons, id: \.self) { icon in
                     Image(systemName: icon)
                         .frame(width: 40, height: 40)
-                        .foregroundStyle(selection == icon ? .black : color)
-                        .background(Circle().fill(selection == icon ? color : Color.white.opacity(0.06)))
+                        .foregroundStyle(selection == icon ? Theme.onInverse : color)
+                        .background(Circle().fill(selection == icon ? color : Theme.fill))
                         .onTapGesture { selection = icon }
                 }
             }
