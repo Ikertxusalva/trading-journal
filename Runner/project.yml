@@ -21,6 +21,8 @@ targets:
       path: Generated-Info.plist
       properties:
         CFBundleDisplayName: Ritmo
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: es
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
