@@ -57,6 +57,12 @@ Mientras tanto, DetoxM funciona con tus sesiones de desconexión y con datos de 
 
 La app pide permiso de **solo lectura** a HealthKit (`NSHealthShareUsageDescription` y el entitlement `com.apple.developer.healthkit` en `Ritmo.entitlements`). Sin permiso o sin datos, la pestaña Salud ofrece "Ver con datos de ejemplo". La preparación es una estimación orientativa, no un dato médico.
 
+## Pruebas
+
+- **Ajustes → Diagnóstico** (en la app): más de 100 pruebas de la lógica, estado del iPhone (permisos, datos, Salud), pruebas en vivo (notificación, vibración, Salud) y una lista para probar a mano.
+- **GitHub Actions**: las mismas pruebas de lógica (`Tests/RitmoTests/LogicTests.swift`), capturas de todas las pantallas y pruebas de interfaz en un iPhone simulado (`Runner/UITests`).
+- Detalles en [docs/PRUEBAS.md](docs/PRUEBAS.md).
+
 ## Probar en el simulador
 
 GitHub Actions compila la app (`Runner/project.yml` + xcodegen), la instala en un iPhone simulado, la abre con `-demo YES -tour YES` (datos de ejemplo y recorrido automático por todas las pantallas) y graba vídeo en claro y oscuro (artefacto `app-run`). Vista previa: [`docs/ritmo-demo.mp4`](docs/ritmo-demo.mp4).

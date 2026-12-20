@@ -120,14 +120,30 @@ final class AppStore: ObservableObject {
     @Published var toast: Toast?
     private var toastTask: Task<Void, Never>?
 
-    private let fileURL: URL
-    private let activeURL: URL
+    /// Dónde se guardan los datos. `.memory` no lee ni escribe en disco
+    /// (diagnóstico, tests y pruebas de interfaz: nunca tocan tus datos reales).
+    enum Storage { case documents, memory }
+
+    let storage: Storage
+    private let fileURL: URL?
+    private let activeURL: URL?
     private var saveTask: Task<Void, Never>?
 
-    init() {
+    init(storage: Storage = .documents) {
+        self.storage = storage
+        guard storage == .documents else {
+            fileURL = nil
+            activeURL = nil
+            data = AppData()
+            data.seeded = true
+            data.onboarded = true
+            return
+        }
         let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        fileURL = dir.appendingPathComponent("ritmo.json")
-        activeURL = dir.appendingPathComponent("ritmo-active-workout.json")
+        let fileURL = dir.appendingPathComponent("ritmo.json")
+        let activeURL = dir.appendingPathComponent("ritmo-active-workout.json")
+        self.fileURL = fileURL
+        self.activeURL = activeURL
         if let raw = try? Data(contentsOf: fileURL),
            let decoded = try? JSONDecoder().decode(AppData.self, from: raw) {
             data = decoded
@@ -141,6 +157,17 @@ final class AppStore: ObservableObject {
         applyLaunchArguments()
     }
 
+    /// Almacén para las pruebas de interfaz (`-uitest`): en memoria y con datos de ejemplo.
+    static func forUITests() -> AppStore {
+        let store = AppStore(storage: .memory)
+        store.loadDemo()
+        store.data.healthLinked = false
+        return store
+    }
+
+    /// Ruta del archivo de datos (nil en memoria).
+    var dataFileURL: URL? { fileURL }
+
     // MARK: Persistencia
 
     private func scheduleSave() {
@@ -153,11 +180,12 @@ final class AppStore: ObservableObject {
     }
 
     func saveNow() {
-        guard let raw = try? JSONEncoder().encode(data) else { return }
+        guard let fileURL, let raw = try? JSONEncoder().encode(data) else { return }
         try? raw.write(to: fileURL, options: .atomic)
     }
 
     private func saveActiveSession() {
+        guard let activeURL else { return }
         if let activeSession, let raw = try? JSONEncoder().encode(activeSession) {
             try? raw.write(to: activeURL, options: .atomic)
         } else {

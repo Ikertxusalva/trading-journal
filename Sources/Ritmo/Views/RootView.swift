@@ -161,6 +161,7 @@ struct FloatingTabBar: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(item.title)
+                .accessibilityIdentifier("tab.\(item.rawValue)")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
 
@@ -184,6 +185,7 @@ struct FloatingTabBar: View {
                 quickAdd = .capture
             }
             .accessibilityLabel("Añadir")
+            .accessibilityIdentifier("tab.add")
             .accessibilityHint("Toca para escribir rápido. Mantén pulsado para elegir qué crear.")
             .padding(.leading, 4)
         }

@@ -1,13 +1,25 @@
 import SwiftUI
 import UserNotifications
+import UIKit
 
 @main
 struct RitmoApp: App {
-    @StateObject private var store = AppStore()
+    @StateObject private var store: AppStore
     @Environment(\.scenePhase) private var scenePhase
+
+    /// `-uitest` lo pasan las pruebas de interfaz: datos de ejemplo en memoria,
+    /// sin animaciones y sin tocar los datos guardados.
+    static let isUITesting = ProcessInfo.processInfo.arguments.contains("-uitest")
 
     init() {
         UNUserNotificationCenter.current().delegate = NotificationDelegate.shared
+        if Self.isUITesting {
+            NotificationService.isMuted = true
+            UIView.setAnimationsEnabled(false)
+            _store = StateObject(wrappedValue: AppStore.forUITests())
+        } else {
+            _store = StateObject(wrappedValue: AppStore())
+        }
     }
 
     var body: some Scene {

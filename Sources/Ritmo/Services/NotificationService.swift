@@ -4,6 +4,13 @@ import UserNotifications
 
 /// Notificaciones locales para eventos, recordatorios, hábitos, rutinas y descansos entre series.
 enum NotificationService {
+    /// En silencio no se programa ni se cancela nada (lo usa el diagnóstico para
+    /// probar la lógica sin tocar los avisos reales del usuario).
+    static var isMuted = false
+
+    /// El centro de notificaciones solo existe dentro de una app (no en los tests sin app).
+    static var isAvailable: Bool { Bundle.main.bundleURL.pathExtension == "app" }
+
     static func requestAuthorization() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
@@ -26,6 +33,7 @@ enum NotificationService {
     }
 
     static func cancel(prefix: String) {
+        guard !isMuted, isAvailable else { return }
         let center = UNUserNotificationCenter.current()
         center.getPendingNotificationRequests { requests in
             let ids = requests.map(\.identifier).filter { $0.hasPrefix(prefix) }
@@ -34,6 +42,7 @@ enum NotificationService {
     }
 
     private static func add(id: String, title: String, body: String, trigger: UNNotificationTrigger) {
+        guard !isMuted, isAvailable else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
@@ -90,21 +99,44 @@ enum NotificationService {
         }
     }
 
+    /// Cada temporizador tiene su propio aviso: empezar una desconexión no
+    /// debe borrar el aviso del descanso entre series (ni al revés).
     static let restID = "ritmo-rest-timer"
+    static let focusID = "ritmo-focus-timer"
+    static let detoxID = "ritmo-detox-timer"
+    static let testID = "ritmo-test"
 
     static func scheduleRest(seconds: Int, exerciseName: String) {
         scheduleTimer(seconds: seconds, title: "Descanso terminado", body: "Siguiente serie de \(exerciseName)")
     }
 
-    static func scheduleTimer(seconds: Int, title: String, body: String) {
-        cancelRest()
+    static func scheduleTimer(seconds: Int, title: String, body: String, id: String = restID) {
+        cancelTimer(id: id)
         guard seconds > 0 else { return }
-        add(id: restID, title: title, body: body,
+        add(id: id, title: title, body: body,
             trigger: UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(seconds), repeats: false))
     }
 
-    static func cancelRest() {
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [restID])
+    static func cancelRest() { cancelTimer(id: restID) }
+
+    static func cancelTimer(id: String) {
+        guard !isMuted, isAvailable else { return }
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id])
+    }
+
+    /// Aviso de prueba (Ajustes → Diagnóstico).
+    static func sendTest(after seconds: Int = 5) {
+        add(id: testID, title: "Ritmo funciona", body: "Las notificaciones llegan correctamente.",
+            trigger: UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(seconds), repeats: false))
+    }
+
+    /// Estado del permiso de notificaciones y avisos programados.
+    static func status() async -> (UNAuthorizationStatus, Int) {
+        guard isAvailable else { return (.notDetermined, 0) }
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        let pending = await center.pendingNotificationRequests()
+        return (settings.authorizationStatus, pending.count)
     }
 }
 

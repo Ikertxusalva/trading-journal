@@ -653,7 +653,8 @@ struct FocusTimerView: View {
                         startedAt = Date()
                         endDate = Date().addingTimeInterval(Double(length * 60))
                         NotificationService.scheduleTimer(seconds: length * 60, title: "Sesión de foco completada",
-                                                          body: "Buen trabajo. Tómate un respiro.")
+                                                          body: "Buen trabajo. Tómate un respiro.",
+                                                          id: NotificationService.focusID)
                     }
                 } else {
                     SecondaryButton(title: "Terminar ahora", systemImage: "stop.fill") { complete() }
@@ -686,7 +687,7 @@ struct FocusTimerView: View {
             store.updateDay(Date()) { $0.focusMinutes += max(0, minutes) }
             if minutes > 0 { store.show("+\(minutes) min de foco", icon: "scope") }
         }
-        NotificationService.cancelRest()
+        NotificationService.cancelTimer(id: NotificationService.focusID)
         endDate = nil
         startedAt = nil
         finished += 1

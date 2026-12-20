@@ -45,6 +45,17 @@ struct SettingsView: View {
                     Text("Si completas todas las series de un ejercicio, la próxima vez te propondremos este aumento.")
                 }
 
+                Section {
+                    NavigationLink {
+                        DiagnosticsView()
+                    } label: {
+                        Label("Diagnóstico", systemImage: "stethoscope")
+                    }
+                    .accessibilityIdentifier("settings.diagnostics")
+                } footer: {
+                    Text("Comprueba que todo funciona en este iPhone: pruebas automáticas, permisos y una lista para probar a mano.")
+                }
+
                 Section("Notificaciones") {
                     Button("Revisar permisos") { NotificationService.openSettings() }
                     Button("Reprogramar todos los avisos") {
@@ -73,7 +84,7 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    LabeledContent("Versión", value: "2.0")
+                    LabeledContent("Versión", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.0")
                     LabeledContent("Entrenamiento", value: "Inspirado en openGym")
                 }
             }

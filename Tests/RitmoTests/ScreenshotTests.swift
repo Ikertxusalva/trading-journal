@@ -15,7 +15,7 @@ final class ScreenshotTests: XCTestCase {
     }
 
     private func sampleStore() -> AppStore {
-        let store = AppStore()
+        let store = AppStore(storage: .memory)
         store.loadDemo()
         return store
     }
@@ -84,5 +84,6 @@ final class ScreenshotTests: XCTestCase {
         snap("10-detox", DetoxView(), store: store, height: 2300)
         snap("11-salud", HealthScreen(), store: store, height: 1900)
         snap("12-informe", WeekReportView(), store: store, height: 1300)
+        snap("13-diagnostico", NavigationStack { DiagnosticsView() }, store: store, height: 2400)
     }
 }

@@ -24,15 +24,36 @@ jobs:
       - name: Errors
         if: failure()
         run: grep -E "error:" build.log | sort -u | head -100
-      - name: Screenshots
+      - name: Elegir simulador
         run: |
-          mkdir -p "$RUNNER_TEMP/shots"
           DEVICE=$(xcrun simctl list devices available | grep -E "iPhone 1[5-9]( Pro)? \(" | head -1 | sed -E 's/^ *(.*) \(([-0-9A-F]+)\).*/\2/')
           echo "Simulator: $DEVICE"
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+      - name: Pruebas de la lógica
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/report"
+          TEST_RUNNER_REPORT_DIR="$RUNNER_TEMP/report" xcodebuild test -scheme Ritmo \
+            -destination "id=$DEVICE" -skipPackagePluginValidation -only-testing:RitmoTests/LogicTests 2>&1 \
+            | tee logic.log | grep -E "error:|Test Case|TEST|XCTAssert" || true
+          cat "$RUNNER_TEMP/report/pruebas-logica.md" >> "$GITHUB_STEP_SUMMARY" || true
+          grep -q "TEST SUCCEEDED" logic.log
+      - name: Screenshots
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/shots"
           TEST_RUNNER_SNAPSHOT_DIR="$RUNNER_TEMP/shots" xcodebuild test -scheme Ritmo \
-            -destination "id=$DEVICE" -skipPackagePluginValidation 2>&1 | tee test.log | grep -E "error:|Test Case|TEST" || true
+            -destination "id=$DEVICE" -skipPackagePluginValidation -only-testing:RitmoTests/ScreenshotTests 2>&1 \
+            | tee test.log | grep -E "error:|Test Case|TEST" || true
           ls -la "$RUNNER_TEMP/shots"
       - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: informe-pruebas
+          path: ${{ runner.temp }}/report
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: screenshots
           path: ${{ runner.temp }}/shots
@@ -95,6 +116,53 @@ jobs:
         with:
           name: app-run
           path: ${{ runner.temp }}/run
+          if-no-files-found: warn
+
+  # Pruebas de interfaz: abren la app en un iPhone simulado y la usan.
+  ui-tests:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode y xcodegen
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+          brew install xcodegen
+          cd Runner && xcodegen generate
+      - name: Arrancar simulador
+        run: |
+          UDID=$(xcrun simctl list devices available | grep -E "iPhone 1[5-9] Pro \(" | head -1 | sed -E 's/^ *(.*) \(([-0-9A-F]+)\).*/\2/')
+          [ -n "$UDID" ] || UDID=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | sed -E 's/^ *(.*) \(([-0-9A-F]+)\).*/\2/')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+      - name: Pruebas de interfaz
+        run: |
+          set -o pipefail
+          xcodebuild test -project Runner/RitmoRunner.xcodeproj -scheme RitmoApp \
+            -destination "id=$UDID" -derivedDataPath dd -skipPackagePluginValidation \
+            -resultBundlePath "$RUNNER_TEMP/ui.xcresult" 2>&1 \
+            | tee ui.log | grep -E "error:|Test Case|TEST|XCTAssert|failed" || true
+          {
+            echo "## Pruebas de interfaz"
+            echo
+            grep -E "^Test Case .*(passed|failed)" ui.log | sed -E "s/^Test Case '-\[RitmoUITests\.RitmoUITests (test[^]]*)\]' (passed|failed).*/- \2: \1/; s/^- passed:/- ✅/; s/^- failed:/- ❌/"
+          } >> "$GITHUB_STEP_SUMMARY"
+          grep -q "TEST SUCCEEDED" ui.log
+      - name: Capturas de las pruebas
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/ui-shots"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/ui.xcresult" --output-path "$RUNNER_TEMP/ui-shots" 2>/dev/null \
+            || echo "No se pudieron exportar las capturas"
+          ls "$RUNNER_TEMP/ui-shots" | head -40
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pruebas-interfaz
+          path: |
+            ${{ runner.temp }}/ui-shots
+            ui.log
           if-no-files-found: warn
 
   # Paquete .ipa sin firmar para instalar en un iPhone con Sideloadly/AltStore
