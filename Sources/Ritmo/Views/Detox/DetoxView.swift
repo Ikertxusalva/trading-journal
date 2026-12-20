@@ -177,7 +177,7 @@ struct DetoxView: View {
                       footnote: s.firstPickup.map { "Primero a las \($0.timeString)" } ?? "—",
                       progress: nil, tint: Theme.info)
             DetoxTile(label: "Desconexión", value: s.detoxSeconds > 0 ? s.detoxSeconds.usageLong : "0min",
-                      footnote: "\(store.detoxSessions(on: date).count) sesiones",
+                      footnote: { let n = store.detoxSessions(on: date).count; return "\(n) \(n == 1 ? "sesión" : "sesiones")" }(),
                       progress: nil, tint: Theme.brand)
         }
     }

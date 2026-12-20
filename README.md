@@ -32,9 +32,23 @@ Sistema visual propio (`Sources/Ritmo/Theme/Theme.swift`), inspirado en interfac
 | **Agenda** | Calendario por **Día / Semana / Mes**: eventos, entrenos programados, rutinas y recordatorios con fecha. Eventos con aviso (notificación local). |
 | **Recordatorios** | "Vaciado mental": escribe una idea por línea, suéltalas en la bandeja y ordénalas con un toque (Hoy / Mañana / Fecha / Importante). Alarmas con notificación. |
 | **Entreno** | Adaptación de [openGym](https://github.com/DuarteSantos8/openGym): rutinas semanales, planes de inicio (5×5, PPL, torso/pierna, full body, en casa), entreno guiado con registro de series (kg × reps o tiempo), series de calentamiento, temporizador de descanso con notificación, detección de marcas personales (1RM estimado), mapa de actividad, peso corporal con gráfica e historial. Biblioteca de 65 ejercicios con instrucciones y ejercicios propios. |
+| **DetoxM** | Métricas de uso del móvil: productividad, tiempo improductivo y total (con comparación frente a tu media), tiempo sin móvil, límite diario, desbloqueos, uso por horas (productivo arriba, improductivo abajo), apps con categoría editable (productiva / neutral / improductiva) y sesiones de desconexión con temporizador y aviso. |
 | **Rutina** | Crear rutinas (bloques de pasos a una hora y días concretos), vista "Programadas", rutinas activas, **retos** de 24 h, 48 h, 7, 21, 30 y 66 días con reglas diarias y calendario, y **hábitos** (sí/no, contador o minutos) con rachas, recordatorios y mapa de constancia. |
 
 Los datos se guardan en local (JSON en Documentos). No hay cuentas ni servidores.
+
+### DetoxM y los datos del iPhone
+
+iOS no deja que una app lea directamente el "Tiempo de uso": hay que usar la API Screen Time de Apple.
+
+1. **Permiso** (`FamilyControls`, ya integrado en `ScreenTimeService`): botón "Conectar". Necesita el entitlement `com.apple.developer.family-controls`, disponible con una cuenta de desarrollador de pago (no con un Apple ID gratuito).
+2. **Datos**: por privacidad, los minutos por app solo pueden leerse y pintarse dentro de una extensión `DeviceActivityReport`. La interfaz de DetoxM recibe un `UsageDay`, así que la misma vista puede alojarse en esa extensión.
+
+Mientras tanto, DetoxM funciona con tus sesiones de desconexión y con datos de ejemplo (menú ⚙︎ → "Cargar datos de ejemplo").
+
+## Probar en el simulador
+
+GitHub Actions compila la app (`Runner/project.yml` + xcodegen), la instala en un iPhone simulado, la abre con `-demo YES -tour YES` (datos de ejemplo y recorrido automático por todas las pantallas) y graba vídeo en claro y oscuro (artefacto `app-run`). Vista previa: [`docs/ritmo-demo.mp4`](docs/ritmo-demo.mp4).
 
 ## Compilar e instalar en tu iPhone con xtool
 
