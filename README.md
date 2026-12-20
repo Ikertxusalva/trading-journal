@@ -5,6 +5,8 @@ Se compila con [xtool](https://github.com/xtool-org/xtool), sin Xcode, desde Lin
 
 ## Diseño
 
+![Ritmo en modo oscuro y claro](docs/preview.jpg)
+
 Sistema visual propio (`Sources/Ritmo/Theme/Theme.swift`), inspirado en interfaces de trading modernas (Vest Markets) y en Geist de Vercel:
 
 - **Monocromo de alto contraste** (`#0B0B0B` / `#F2F2F2`) con un único **verde de marca** (`#194430` / `#57BC8A`); el color solo aparece cuando significa algo (verde = hecho, naranja = pendiente, rojo = borrar).
