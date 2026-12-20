@@ -43,6 +43,27 @@ struct RootView: View {
     @State private var quickAdd: QuickAdd?
     @State private var showActiveWorkout = false
 
+    /// Con `-tour YES` la app se recorre sola (para grabar una demo).
+    private func runTour() async {
+        guard UserDefaults.standard.bool(forKey: "tour") else { return }
+        func wait(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1_000_000_000)) }
+        await wait(3.5)
+        for t in [AppTab.calendar, .workout, .routines, .home] {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { tab = t }
+            await wait(3.5)
+        }
+        quickAdd = .capture
+        await wait(3.5)
+        quickAdd = nil
+        await wait(1.5)
+        if store.activeSession == nil { store.startWorkout(from: store.data.templates.first) }
+        showActiveWorkout = true
+        await wait(4.5)
+        showActiveWorkout = false
+        await wait(2)
+        store.discardWorkout()
+    }
+
     var body: some View {
         ZStack(alignment: .bottom) {
             Theme.background.ignoresSafeArea()
@@ -76,6 +97,7 @@ struct RootView: View {
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.activeSession != nil)
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.toast?.id)
         .sensoryFeedback(.selection, trigger: tab)
+        .task { await runTour() }
         .sheet(item: $quickAdd) { kind in
             switch kind {
             case .capture: SmartCaptureSheet()

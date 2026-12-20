@@ -1,0 +1,31 @@
+# Proyecto Xcode mínimo para lanzar Ritmo en el simulador desde CI (xcodegen).
+# En un iPhone real se usa `xtool dev` desde la raíz del repo.
+name: RitmoRunner
+options:
+  deploymentTarget:
+    iOS: "17.0"
+packages:
+  Ritmo:
+    path: ..
+targets:
+  RitmoApp:
+    type: application
+    platform: iOS
+    sources: [Stub.swift]
+    dependencies:
+      - package: Ritmo
+        product: Ritmo
+    info:
+      path: Generated-Info.plist
+      properties:
+        CFBundleDisplayName: Ritmo
+        CFBundleDevelopmentRegion: es
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ritmo.planner
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        DEVELOPMENT_TEAM: ""
+        SWIFT_VERSION: "5.0"

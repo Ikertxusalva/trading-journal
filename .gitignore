@@ -8,3 +8,5 @@ DerivedData/
 .netrc
 
 /xtool
+Runner/*.xcodeproj
+Runner/Generated-Info.plist

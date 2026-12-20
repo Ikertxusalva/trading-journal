@@ -29,15 +29,70 @@ jobs:
           mkdir -p "$RUNNER_TEMP/shots"
           DEVICE=$(xcrun simctl list devices available | grep -E "iPhone 1[5-9]( Pro)? \(" | head -1 | sed -E 's/^ *(.*) \(([-0-9A-F]+)\).*/\2/')
           echo "Simulator: $DEVICE"
-          xcodebuild -list
-          for S in Ritmo-Package Ritmo; do
-            TEST_RUNNER_SNAPSHOT_DIR="$RUNNER_TEMP/shots" xcodebuild test -scheme "$S" \
-              -destination "id=$DEVICE" -skipPackagePluginValidation 2>&1 | tee test.log | grep -E "error:|Test Case|TEST|not configured" || true
-            grep -q "TEST SUCCEEDED" test.log && break
-          done
+          TEST_RUNNER_SNAPSHOT_DIR="$RUNNER_TEMP/shots" xcodebuild test -scheme Ritmo \
+            -destination "id=$DEVICE" -skipPackagePluginValidation 2>&1 | tee test.log | grep -E "error:|Test Case|TEST" || true
           ls -la "$RUNNER_TEMP/shots"
       - uses: actions/upload-artifact@v4
         with:
           name: screenshots
           path: ${{ runner.temp }}/shots
+          if-no-files-found: warn
+
+  # Lanza la app de verdad en un iPhone simulado y graba la sesión.
+  run-app:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode y xcodegen
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+          brew install xcodegen
+          cd Runner && xcodegen generate
+      - name: Arrancar simulador
+        run: |
+          UDID=$(xcrun simctl list devices available | grep -E "iPhone 1[5-9] Pro \(" | head -1 | sed -E 's/^ *(.*) \(([-0-9A-F]+)\).*/\2/')
+          [ -n "$UDID" ] || UDID=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | sed -E 's/^ *(.*) \(([-0-9A-F]+)\).*/\2/')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time 9:41 --batteryLevel 100 --cellularBars 4 || true
+      - name: Compilar la app
+        run: |
+          set -o pipefail
+          xcodebuild -project Runner/RitmoRunner.xcodeproj -scheme RitmoApp \
+            -destination "id=$UDID" -derivedDataPath dd -skipPackagePluginValidation build 2>&1 \
+            | tee app.log | grep -E "error:|BUILD" || true
+          grep -q "BUILD SUCCEEDED" app.log
+      - name: Instalar, lanzar y grabar
+        run: |
+          APP=$(find dd -path "*iphonesimulator*" -name "RitmoApp.app" | head -1)
+          echo "App: $APP"
+          xcrun simctl install "$UDID" "$APP"
+          mkdir -p "$RUNNER_TEMP/run"
+          for MODE in dark light; do
+            xcrun simctl ui "$UDID" appearance $MODE
+            xcrun simctl terminate "$UDID" com.ritmo.planner || true
+            xcrun simctl io "$UDID" recordVideo --codec h264 --force "$RUNNER_TEMP/run/ritmo-$MODE.mp4" &
+            REC=$!
+            sleep 2
+            xcrun simctl launch "$UDID" com.ritmo.planner -demo YES -tour YES
+            for i in $(seq 1 9); do
+              sleep 3
+              xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/run/$MODE-$i.png" >/dev/null
+            done
+            sleep 4
+            kill -INT $REC; wait $REC || true
+            # ¿Sigue viva la app? (si se cerró, falla el paso)
+            xcrun simctl spawn "$UDID" launchctl list | grep -q com.ritmo.planner && echo "App en ejecución ($MODE)"
+          done
+          ls -la "$RUNNER_TEMP/run"
+      - name: Registro del sistema si falla
+        if: failure()
+        run: xcrun simctl spawn "$UDID" log show --last 3m --predicate 'process == "RitmoApp"' | tail -80 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-run
+          path: ${{ runner.temp }}/run
           if-no-files-found: warn

@@ -116,6 +116,7 @@ final class AppStore: ObservableObject {
             activeSession = try? JSONDecoder().decode(WorkoutSession.self, from: raw)
         }
         if !data.seeded { seed() }
+        applyLaunchArguments()
     }
 
     // MARK: Persistencia
