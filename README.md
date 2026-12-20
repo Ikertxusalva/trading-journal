@@ -1,0 +1,131 @@
+# Life OS
+
+> Antes se llamaba **Ritmo**. Cambia el nombre visible (inicio del iPhone, widgets, textos); el código sigue en `Sources/Ritmo` y el identificador `com.ritmo.planner` se mantiene para que la nueva versión se instale encima y conserve tus datos.
+
+App de iOS (SwiftUI, iOS 17+) para organizar tu día: **agenda, recordatorios, entrenamiento y hábitos/rutinas/retos** en un solo sitio.
+Se compila con [xtool](https://github.com/xtool-org/xtool), sin Xcode, desde Linux, Windows (WSL) o macOS.
+
+## Diseño
+
+![Life OS en modo oscuro y claro](docs/preview.jpg)
+
+Sistema visual propio (`Sources/Ritmo/Theme/Theme.swift`), inspirado en interfaces de trading modernas (Vest Markets) y en Geist de Vercel:
+
+- **Monocromo de alto contraste** (`#0B0B0B` / `#F2F2F2`) con un único **verde de marca** (`#194430` / `#57BC8A`); el color solo aparece cuando significa algo (verde = hecho, naranja = pendiente, rojo = borrar).
+- **Modo claro y oscuro** (o automático), elegible en Ajustes.
+- Superficies con **borde hairline de 1 px** en vez de sombras, radios de 16 (tarjetas) y 10–12 (controles).
+- **Cifras protagonistas** con decimales pequeños, **etiquetas monoespaciadas** en mayúsculas para metadatos, titulares con tracking negativo y degradado.
+- **Barras segmentadas** de progreso, puntos de estado y una **trama de puntos** sutil en las cabeceras.
+
+## Novedades de la versión 3.1: widgets
+
+![Widgets de Life OS](docs/widgets.jpg)
+
+Tres widgets nativos (WidgetKit) en modo claro y oscuro:
+
+| Widget | Tamaños | Qué muestra |
+|---|---|---|
+| **Hoy** | pequeño, mediano, grande y pantalla de bloqueo (círculo, rectángulo y línea) | anillo de progreso del día, lo que queda, lo siguiente en la agenda; el grande añade hábitos, tareas, agua y hábitos que se marcan con un toque |
+| **Hábitos** | pequeño, mediano y círculo de bloqueo | los hábitos de hoy con su racha; **se marcan desde el widget** sin abrir la app |
+| **Entreno** | pequeño, mediano y rectángulo de bloqueo | preparación de hoy (Salud), próximo entreno y entrenos de la semana |
+
+Cómo funcionan:
+
+- La app escribe un resumen del día en un **App Group** (`group.com.ritmo.planner`) cada vez que guarda, y los widgets se recargan.
+- Al marcar un hábito en un widget, la extensión actualiza el resumen y deja la acción pendiente; Life OS la aplica a tus datos al abrirse.
+- Los widgets avanzan solos («Siguiente» cambia tras cada evento) y a medianoche empiezan el día a cero aunque no abras la app.
+- Tocar un widget abre Life OS en la pestaña correspondiente (`ritmo://home`, `ritmo://routines`, `ritmo://workout`).
+- Si el App Group no está disponible, los widgets muestran un ejemplo con «ABRE RITMO». Al instalar con Sideloadly el nombre del grupo puede cambiar; la app lo lee del perfil de instalación.
+
+Código: vistas y datos compartidos en `Sources/Ritmo/Widgets` (se compilan en la app y en la extensión), extensión en `Runner/Widgets`, y el resumen se genera en `Store/AppStore+Widgets.swift`. La `.ipa` de GitHub Actions ya incluye la extensión.
+
+## Novedades de la versión 3
+
+- **Entreno rediseñado**: cabecera con anillo de *preparación* (sueño, VFC y pulso en reposo), sueño, pulso y pasos de hoy, tarjeta "Próximo" con botón de play e informe **Tu semana** (Semana / Mes / Año) con barras, media, comparación con el periodo anterior y un resumen del Coach Life OS.
+- **Modo foco al entrenar**: anillo segmentado de series, "Ejercicio 1 de 5" y el siguiente, volumen / kcal / tiempo desde la última serie, sugerencia de subir peso ("Usar 65 kg"), botones − / + para reps y peso, y un botón grande "Completar serie". Se puede volver a la lista completa.
+- **Salud** (nueva pestaña, junto a DetoxM): lee de la app Salud el sueño, los pasos, la frecuencia en reposo, la VFC, las calorías activas y el peso. Muestra la preparación del día, tarjetas con comparación frente a tu media y gráficas de sueño (14 días) y pasos (7 días). Solo lectura.
+- Todo en modo claro y oscuro.
+
+## Novedades de la versión 2
+
+- **Captura inteligente**: escribe "Dentista mañana a las 17:30" o "Recuérdame pagar la luz el viernes" y Life OS crea el evento o recordatorio con su fecha.
+- **Bienvenida** en tres pasos (nombre, apariencia, hábitos y plan de entreno inicial).
+- **Deshacer** al borrar, deslizar para completar/posponer, vibraciones sutiles.
+- **Sobrecarga progresiva**: sugiere subir peso cuando completaste todas las series; "Repetir último entreno"; gráfica de volumen semanal.
+- **Ajustes**: apariencia, vibración, objetivos, incremento de peso, exportar datos en JSON.
+- **CI**: GitHub Actions compila con Xcode 16 y genera capturas de todas las pantallas en claro y oscuro (artefacto `screenshots`).
+
+## Secciones
+
+| Pestaña | Qué hace |
+|---|---|
+| **Inicio** | Cabecera con fecha y saludo, tira semanal, progreso del día en barra segmentada, contadores (hábitos, agua, minutos de foco), línea temporal "Tu día", intención diaria, agenda, recordatorios y hábitos de hoy. Temporizador de foco. |
+| **Agenda** | Calendario por **Día / Semana / Mes**: eventos, entrenos programados, rutinas y recordatorios con fecha. Eventos con aviso (notificación local). |
+| **Recordatorios** | "Vaciado mental": escribe una idea por línea, suéltalas en la bandeja y ordénalas con un toque (Hoy / Mañana / Fecha / Importante). Alarmas con notificación. |
+| **Entreno** | Adaptación de [openGym](https://github.com/DuarteSantos8/openGym): rutinas semanales, planes de inicio (5×5, PPL, torso/pierna, full body, en casa), entreno guiado con registro de series (kg × reps o tiempo), series de calentamiento, temporizador de descanso con notificación, detección de marcas personales (1RM estimado), mapa de actividad, peso corporal con gráfica e historial. Biblioteca de 65 ejercicios con instrucciones y ejercicios propios. |
+| **DetoxM** | Métricas de uso del móvil: productividad, tiempo improductivo y total (con comparación frente a tu media), tiempo sin móvil, límite diario, desbloqueos, uso por horas (productivo arriba, improductivo abajo), apps con categoría editable (productiva / neutral / improductiva) y sesiones de desconexión con temporizador y aviso. |
+| **Rutina** | Crear rutinas (bloques de pasos a una hora y días concretos), vista "Programadas", rutinas activas, **retos** de 24 h, 48 h, 7, 21, 30 y 66 días con reglas diarias y calendario, y **hábitos** (sí/no, contador o minutos) con rachas, recordatorios y mapa de constancia. |
+
+Los datos se guardan en local (JSON en Documentos). No hay cuentas ni servidores.
+
+### DetoxM y los datos del iPhone
+
+iOS no deja que una app lea directamente el "Tiempo de uso": hay que usar la API Screen Time de Apple.
+
+1. **Permiso** (`FamilyControls`, ya integrado en `ScreenTimeService`): botón "Conectar". Necesita el entitlement `com.apple.developer.family-controls`, disponible con una cuenta de desarrollador de pago (no con un Apple ID gratuito).
+2. **Datos**: por privacidad, los minutos por app solo pueden leerse y pintarse dentro de una extensión `DeviceActivityReport`. La interfaz de DetoxM recibe un `UsageDay`, así que la misma vista puede alojarse en esa extensión.
+
+Mientras tanto, DetoxM funciona con tus sesiones de desconexión y con datos de ejemplo (menú ⚙︎ → "Cargar datos de ejemplo").
+
+### Salud y HealthKit
+
+La app pide permiso de **solo lectura** a HealthKit (`NSHealthShareUsageDescription` y el entitlement `com.apple.developer.healthkit` en `Ritmo.entitlements`). Sin permiso o sin datos, la pestaña Salud ofrece "Ver con datos de ejemplo". La preparación es una estimación orientativa, no un dato médico.
+
+## Pruebas
+
+- **Ajustes → Diagnóstico** (en la app): más de 100 pruebas de la lógica, estado del iPhone (permisos, datos, Salud), pruebas en vivo (notificación, vibración, Salud) y una lista para probar a mano.
+- **GitHub Actions**: las mismas pruebas de lógica (`Tests/RitmoTests/LogicTests.swift`), capturas de todas las pantallas y pruebas de interfaz en un iPhone simulado (`Runner/UITests`).
+- Detalles en [docs/PRUEBAS.md](docs/PRUEBAS.md).
+
+## Probar en el simulador
+
+GitHub Actions compila la app (`Runner/project.yml` + xcodegen), la instala en un iPhone simulado, la abre con `-demo YES -tour YES` (datos de ejemplo y recorrido automático por todas las pantallas) y graba vídeo en claro y oscuro (artefacto `app-run`). Vista previa: [`docs/ritmo-demo.mp4`](docs/ritmo-demo.mp4).
+
+## Compilar e instalar en tu iPhone con xtool
+
+1. Instala Swift 6.x para Linux: <https://swift.org/install/linux> (en macOS basta con Xcode o las Command Line Tools).
+2. Instala `usbmuxd` (`sudo apt-get install usbmuxd`) para hablar con el iPhone por USB.
+3. Descarga **Xcode.xip** desde <https://developer.apple.com/download/all/?q=Xcode> (necesita tu Apple ID).
+4. Instala xtool:
+   ```bash
+   curl -fL "https://github.com/xtool-org/xtool/releases/latest/download/xtool-$(uname -m).AppImage" -o xtool
+   chmod +x xtool && sudo mv xtool /usr/local/bin/
+   xtool setup   # inicia sesión con tu Apple ID y le das la ruta a Xcode.xip
+   ```
+5. Conecta el iPhone (con el modo desarrollador activado) y, en la carpeta del proyecto:
+   ```bash
+   xtool dev
+   ```
+   Compila, firma e instala la app. Cambia `bundleID` en `xtool.yml` si quieres usar tu propio identificador.
+
+## Estructura
+
+```
+Package.swift          Paquete SwiftPM (una librería = la app)
+xtool.yml              Configuración de xtool (bundle ID, Info.plist)
+Info.plist             Claves extra (idioma, orientación)
+Sources/Ritmo/
+  RitmoApp.swift       Punto de entrada
+  Theme/               Tokens de diseño y componentes (tarjetas, cifras, barras, chips)
+  Models/              Eventos, recordatorios, hábitos, rutinas, retos, entrenos
+  Store/AppStore.swift Estado y persistencia
+  Services/            Notificaciones locales y lenguaje natural (SmartParser)
+  Data/                Catálogo de ejercicios y planes de inicio
+  Views/               Inicio, Agenda, Recordatorios, Entreno, Rutina/Hábitos/Retos,
+                       Captura, Bienvenida, Ajustes
+Tests/RitmoTests/      Capturas de pantalla automáticas (claro y oscuro)
+```
+
+## Créditos
+
+La sección de entrenamiento se inspira en el modelo de datos y las funciones de openGym (Duarte Santos, AGPL-3.0): estructura del catálogo de ejercicios, planes de inicio por días de la semana, registro de series, temporizador de descanso y récords. El código Swift y los textos de Life OS están escritos desde cero; no se copia código ni contenido multimedia de openGym.

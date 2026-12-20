@@ -1,0 +1,670 @@
+import Foundation
+import UIKit
+
+// MARK: - Diagnóstico
+//
+// Batería de comprobaciones de la lógica de Ritmo. La usan:
+//   • Ajustes → Diagnóstico, para probarla en tu propio iPhone;
+//   • los tests automáticos (RitmoTests/LogicTests), en cada subida a GitHub.
+// Cada prueba trabaja sobre un almacén en memoria (`AppStore(storage: .memory)`)
+// con los avisos silenciados: nunca toca tus datos ni tus notificaciones.
+
+struct DiagnosticCheck: Identifiable, Hashable {
+    enum Level: String { case pass, fail, info, warning }
+
+    let id = UUID()
+    let section: String
+    let name: String
+    let level: Level
+    let detail: String
+
+    var passed: Bool { level != .fail }
+}
+
+@MainActor
+final class DiagnosticRecorder {
+    private(set) var checks: [DiagnosticCheck] = []
+    var section = ""
+
+    func expect(_ condition: Bool, _ name: String, _ detail: @autoclosure () -> String = "") {
+        checks.append(DiagnosticCheck(section: section, name: name,
+                                      level: condition ? .pass : .fail,
+                                      detail: condition ? "" : detail()))
+    }
+
+    func equal<T: Equatable>(_ value: T, _ expected: T, _ name: String) {
+        expect(value == expected, name, "Esperado \(Self.text(expected)), se obtuvo \(Self.text(value))")
+    }
+
+    func info(_ name: String, _ detail: String, warning: Bool = false) {
+        checks.append(DiagnosticCheck(section: section, name: name, level: warning ? .warning : .info, detail: detail))
+    }
+
+    private static func text<T>(_ value: T) -> String {
+        let s = String(describing: value)
+        if s.hasPrefix("Optional("), s.hasSuffix(")") { return String(s.dropFirst(9).dropLast()) }
+        return s == "nil" ? "nada" : s
+    }
+}
+
+@MainActor
+enum Diagnostics {
+    static let logicSections = ["Calendario", "Recordatorios", "Añadir rápido", "Hábitos", "Rutinas",
+                                "Retos", "Entreno", "Salud", "DetoxM", "Widgets", "Datos"]
+
+    /// Ejecuta todas las pruebas de lógica. Es rápido (milisegundos) y no tiene efectos.
+    static func runLogic() -> [DiagnosticCheck] {
+        let wasMuted = NotificationService.isMuted
+        NotificationService.isMuted = true
+        defer { NotificationService.isMuted = wasMuted }
+
+        let r = DiagnosticRecorder()
+        let suites: [(String, (DiagnosticRecorder) -> Void)] = [
+            ("Calendario", calendar), ("Recordatorios", reminders), ("Añadir rápido", quickAdd),
+            ("Hábitos", habits), ("Rutinas", routines), ("Retos", challenges), ("Entreno", workouts),
+            ("Salud", health), ("DetoxM", detox), ("Widgets", widgets), ("Datos", dataChecks),
+        ]
+        for (name, suite) in suites {
+            r.section = name
+            suite(r)
+        }
+        return r.checks
+    }
+
+    /// Estado del iPhone: permisos, datos guardados y versión. Solo informa.
+    static func systemStatus(store: AppStore) async -> [DiagnosticCheck] {
+        let r = DiagnosticRecorder()
+        r.section = "Este iPhone"
+
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
+        r.info("Versión de Life OS", "\(version) (\(build)) · iOS \(UIDevice.current.systemVersion)")
+
+        if let url = store.dataFileURL {
+            if let raw = try? Data(contentsOf: url) {
+                let ok = (try? JSONDecoder().decode(AppData.self, from: raw)) != nil
+                let kb = ByteCountFormatter.string(fromByteCount: Int64(raw.count), countStyle: .file)
+                r.info("Datos guardados", ok ? "Se leen bien · \(kb)" : "El archivo no se puede leer", warning: !ok)
+            } else {
+                r.info("Datos guardados", "Aún no hay archivo (se crea al hacer el primer cambio)")
+            }
+            let probe = url.deletingLastPathComponent().appendingPathComponent(".ritmo-probe")
+            let writable = (try? Data("ok".utf8).write(to: probe)) != nil
+            try? FileManager.default.removeItem(at: probe)
+            r.info("Se puede guardar", writable ? "Sí" : "No: el almacenamiento no acepta cambios", warning: !writable)
+        } else {
+            r.info("Datos guardados", "Modo de prueba: los datos están solo en memoria")
+        }
+        let d = store.data
+        r.info("Contenido", "\(d.events.count) eventos · \(d.reminders.count) recordatorios · \(d.habits.count) hábitos · "
+               + "\(d.routines.count) rutinas · \(d.templates.count) plantillas · \(d.sessions.count) entrenos")
+
+        let (auth, pending) = await NotificationService.status()
+        switch auth {
+        case .authorized, .provisional, .ephemeral:
+            r.info("Notificaciones", "Permitidas · \(pending) avisos programados")
+        case .denied:
+            r.info("Notificaciones", "Desactivadas: actívalas en Ajustes del iPhone → Life OS", warning: true)
+        default:
+            r.info("Notificaciones", "Aún no has dado permiso (se pide al crear el primer aviso)", warning: true)
+        }
+
+        if !HealthService.isAvailable {
+            r.info("Salud", "Este dispositivo no tiene la app Salud", warning: true)
+        } else if let h = d.health {
+            let src = h.source == HealthSnapshot.demoSource ? "datos de ejemplo" : "app Salud"
+            r.info("Salud", "\(d.healthLinked ? "Conectada" : "Sin conectar") · \(h.days.count) días de \(src) · "
+                   + "actualizado \(h.updated.formatted("dMMMHHmm"))", warning: !d.healthLinked)
+        } else {
+            r.info("Salud", d.healthLinked ? "Conectada, pero sin datos todavía" : "Sin conectar (pestaña Salud → Conectar)",
+                   warning: true)
+        }
+        let group = WidgetShared.directory != nil
+        r.info("Widgets", group ? "Conectados (App Group \(WidgetShared.groupID))"
+               : "Sin App Group: los widgets muestran un ejemplo. Reinstala la .ipa con Sideloadly",
+               warning: !group)
+        r.info("Tiempo de uso", d.screenTimeLinked ? "Conectado" : "Sin conectar: DetoxM usa tus sesiones y datos de ejemplo")
+        return r.checks
+    }
+
+    // MARK: Utilidades
+
+    private static func fresh() -> AppStore { AppStore(storage: .memory) }
+
+    private static var today: Date { Date().startOfDay }
+
+    private static func at(_ hour: Int, _ minute: Int = 0, _ day: Date = Date()) -> Date {
+        Calendar.app.date(bySettingHour: hour, minute: minute, second: 0, of: day)!
+    }
+
+    // MARK: Widgets
+
+    private static func widgets(_ r: DiagnosticRecorder) {
+        let s = fresh()
+        s.loadDemo()
+        let snap = s.widgetSnapshot()
+        let summary = s.summary()
+        r.equal(snap.habitsTotal, summary.habitsTotal, "El widget cuenta los mismos hábitos que Inicio")
+        r.equal(snap.remaining, summary.remaining, "El widget muestra las mismas cosas pendientes que Inicio")
+        r.expect(abs(snap.progress - summary.progress) < 0.001, "El anillo del widget coincide con el de Inicio",
+                 "Widget \(snap.progress) · Inicio \(summary.progress)")
+        r.equal(snap.habits.count, s.data.habits.filter { s.isHabitDue($0, on: Date()) }.count,
+                "El widget de hábitos lista solo los que tocan hoy")
+        r.expect(zip(snap.agenda, snap.agenda.dropFirst()).allSatisfy { ($0.time ?? .distantPast) <= ($1.time ?? .distantFuture) },
+                 "La agenda del widget va en orden de hora")
+
+        let decoded = WidgetShared.encode(snap).flatMap { WidgetShared.decode(WidgetSnapshot.self, from: $0) }
+        r.expect(decoded == snap, "El resumen se guarda y se lee sin perder nada")
+
+        let tomorrow = Date().adding(days: 1)
+        let moved = snap.adjusted(to: tomorrow)
+        r.expect(moved.habits.allSatisfy { $0.value == 0 } && moved.doneCount == 0,
+                 "A medianoche el widget empieza el día a cero aunque no abras la app")
+        r.expect(moved.agenda.allSatisfy { $0.time.map { $0.isSameDay(tomorrow) } ?? false },
+                 "Al cambiar de día el widget muestra la agenda de ese día")
+
+        let base = WidgetSnapshot.sample()
+        let pending = base.habits.firstIndex { !$0.isDone && $0.target == 1 }!
+        let on = WidgetShared.toggled(base, habitAt: pending)
+        r.expect(on.habits[pending].isDone && on.habitsDone == base.habitsDone + 1 && on.doneCount == base.doneCount + 1,
+                 "Marcar un hábito en el widget lo completa y suma al progreso")
+        let off = WidgetShared.toggled(on, habitAt: pending)
+        r.expect(off == base, "Tocarlo otra vez lo desmarca y todo queda como estaba")
+        let counter = base.habits.firstIndex { $0.target > 1 && !$0.isDone }!
+        r.equal(WidgetShared.toggled(base, habitAt: counter).habits[counter].value, base.habits[counter].value + 1,
+                "En un contador, cada toque del widget suma uno")
+
+        let habit = s.data.habits[0]
+        let key = WidgetSnapshot.key(Date())
+        let action = WidgetPendingAction(habitID: habit.id.uuidString, dayKey: key, value: 1)
+        s.applyWidgetActions([action])
+        r.equal(s.habitValue(s.data.habits[0], on: Date()), 1, "Lo marcado en el widget llega a la app al abrirla")
+        s.applyWidgetActions([action])
+        r.equal(s.habitValue(s.data.habits[0], on: Date()), 1, "Aplicar la misma acción dos veces no la duplica")
+        r.equal(s.applyWidgetActions([WidgetPendingAction(habitID: UUID().uuidString, dayKey: key, value: 1)]), 0,
+                "Una acción de un hábito borrado se ignora")
+
+        let provision = Data(("garbage<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>Entitlements</key><dict>"
+            + "<key>com.apple.security.application-groups</key><array><string>group.ABC.com.ritmo.planner</string></array>"
+            + "</dict></dict></plist>more").utf8)
+        r.equal(WidgetShared.groupID(fromProvision: provision), "group.ABC.com.ritmo.planner",
+                "Encuentra el App Group aunque Sideloadly le cambie el nombre")
+
+        s.publishWidgets()
+        r.expect(s.lastWidgetSnapshot == nil, "Las pruebas nunca tocan los widgets reales")
+
+        let next = snap.next(after: Date())
+        r.expect(next == nil || (next!.time ?? .distantPast) > Date(), "«Siguiente» en el widget siempre es algo futuro")
+    }
+
+    // MARK: Calendario
+
+    private static func calendar(_ r: DiagnosticRecorder) {
+        let s = fresh()
+        var ev = CalendarEvent(title: "Prueba", start: at(12), end: at(13))
+        s.upsert(ev)
+        r.expect(s.events(on: today).contains { $0.id == ev.id }, "Un evento nuevo aparece en su día")
+        r.expect(!s.events(on: today.adding(days: 1)).contains { $0.id == ev.id }, "…y no aparece al día siguiente")
+        r.expect(s.agenda(on: today).contains { $0.id == ev.id && $0.kind == .event }, "El evento sale en la agenda del día")
+        r.expect(s.hasActivity(on: today), "El día queda marcado con actividad en el calendario")
+
+        ev.title = "Prueba editada"
+        s.upsert(ev)
+        r.equal(s.data.events.filter { $0.id == ev.id }.count, 1, "Editar un evento no lo duplica")
+        r.equal(s.data.events.first { $0.id == ev.id }?.title, "Prueba editada", "Editar un evento guarda el cambio")
+
+        let night = CalendarEvent(title: "Noche", start: at(23), end: at(23).addingTimeInterval(3 * 3600))
+        s.upsert(night)
+        r.expect(s.events(on: today).contains { $0.id == night.id }
+                 && s.events(on: today.adding(days: 1)).contains { $0.id == night.id },
+                 "Un evento que cruza la medianoche aparece en los dos días")
+
+        let birthday = CalendarEvent(title: "Cumple", start: today.adding(days: 3), end: today.adding(days: 4), allDay: true)
+        s.upsert(birthday)
+        r.expect(s.events(on: today.adding(days: 3)).contains { $0.id == birthday.id }
+                 && !s.events(on: today.adding(days: 4)).contains { $0.id == birthday.id },
+                 "Un evento de todo el día ocupa solo su día")
+        r.expect(s.agenda(on: today.adding(days: 3)).first { $0.id == birthday.id }?.time == nil,
+                 "Un evento de todo el día no tiene hora en la agenda")
+
+        let sorted = s.agenda(on: today).compactMap(\.time)
+        r.expect(sorted == sorted.sorted(), "La agenda está ordenada por hora")
+
+        s.delete(night)
+        r.expect(!s.data.events.contains { $0.id == night.id }, "Borrar un evento lo quita")
+        s.performUndo()
+        r.expect(s.data.events.contains { $0.id == night.id }, "«Deshacer» recupera el evento borrado")
+
+        let s2 = fresh()
+        let soon = CalendarEvent(title: "Pronto", start: Date().addingTimeInterval(1800), end: Date().addingTimeInterval(5400))
+        let later = CalendarEvent(title: "Después", start: Date().addingTimeInterval(7200), end: Date().addingTimeInterval(9000))
+        let past = CalendarEvent(title: "Pasado", start: Date().addingTimeInterval(-7200), end: Date().addingTimeInterval(-3600))
+        for e in [later, past, soon] { s2.upsert(e) }
+        r.equal(s2.nextUp()?.id, soon.id, "«A continuación» muestra el próximo evento, no uno pasado")
+    }
+
+    // MARK: Recordatorios
+
+    private static func reminders(_ r: DiagnosticRecorder) {
+        let s = fresh()
+        s.addReminder("   ")
+        r.equal(s.data.reminders.count, 0, "Un recordatorio vacío no se guarda")
+
+        s.addReminder("Comprar pan")
+        guard let pan = s.data.reminders.first else { return r.expect(false, "Se puede crear un recordatorio") }
+        r.equal(pan.bucket, ReminderBucket.inbox, "Un recordatorio nuevo va a la bandeja")
+
+        s.addReminder("Llamar", bucket: .tomorrow)
+        r.expect(s.data.reminders.first?.dueDate?.isSameDay(Date().adding(days: 1)) == true,
+                 "Guardarlo en «Mañana» le pone la fecha de mañana")
+
+        func get(_ id: UUID) -> ReminderItem? { s.data.reminders.first { $0.id == id } }
+
+        s.toggle(pan)
+        r.expect(get(pan.id)?.isDone == true && get(pan.id)?.completedAt != nil,
+                 "Completar un recordatorio lo marca y guarda cuándo")
+        s.toggle(get(pan.id)!)
+        r.expect(get(pan.id)?.isDone == false && get(pan.id)?.completedAt == nil, "Volver a tocarlo lo desmarca")
+
+        let alarm = ReminderItem(title: "Con alarma", bucket: .scheduled, dueDate: Date().adding(days: 2), hasAlarm: true)
+        s.upsert(alarm)
+        s.move(alarm, to: .inbox)
+        let moved = get(alarm.id)
+        r.expect(moved?.bucket == .inbox && moved?.dueDate == nil && moved?.hasAlarm == false,
+                 "Moverlo a la bandeja le quita la fecha y la alarma")
+
+        s.move(moved!, to: .scheduled)
+        r.expect(get(alarm.id)?.dueDate != nil, "Moverlo a «Programado» le pone fecha")
+
+        s.postpone(get(alarm.id)!)
+        r.expect(get(alarm.id)?.dueDate.map { $0 > Date() } == true, "Aplazar lo lleva a una fecha futura")
+
+        let simple = ReminderItem(title: "Sin hora", bucket: .today)
+        s.upsert(simple)
+        s.postpone(simple)
+        r.expect(get(simple.id)?.bucket == .tomorrow && get(simple.id)?.dueDate == Date().adding(days: 1).startOfDay,
+                 "Aplazar uno sin hora lo pasa a «Mañana»")
+
+        let carried = ReminderItem(title: "De ayer", bucket: .tomorrow, dueDate: today)
+        s.upsert(carried)
+        s.rollOverReminders()
+        r.equal(get(carried.id)?.bucket, ReminderBucket.today, "Al cambiar de día, lo de «Mañana» pasa a «Hoy»")
+
+        let dated = ReminderItem(title: "Para hoy a las 18", bucket: .today, dueDate: at(18), hasAlarm: true)
+        s.upsert(dated)
+        r.expect(s.agenda(on: today).contains { $0.id == dated.id && $0.time != nil },
+                 "Un recordatorio con hora aparece en la agenda")
+        r.expect(s.summary().tasksTotal >= 2, "Los recordatorios de hoy cuentan en el resumen del día")
+
+        s.delete(dated)
+        r.expect(get(dated.id) == nil, "Borrar un recordatorio lo quita")
+        s.performUndo()
+        r.expect(get(dated.id) != nil, "«Deshacer» recupera el recordatorio borrado")
+    }
+
+    // MARK: Añadir rápido (frases en español)
+
+    private static func quickAdd(_ r: DiagnosticRecorder) {
+        let cal = Calendar.app
+        let dentist = SmartParser.parse("Dentista mañana a las 17:30")
+        r.expect(dentist.kind == .event && dentist.title == "Dentista" && dentist.hasTime
+                 && dentist.date?.isSameDay(Date().adding(days: 1)) == true
+                 && dentist.date.map { cal.component(.hour, from: $0) == 17 && cal.component(.minute, from: $0) == 30 } == true,
+                 "«Dentista mañana a las 17:30» → evento mañana a las 17:30",
+                 "Se obtuvo: \(dentist.kind) «\(dentist.title)» \(dentist.summary)")
+
+        let mum = SmartParser.parse("Recuérdame llamar a mamá el viernes")
+        r.expect(mum.kind == .reminder && mum.title == "Llamar a mamá" && mum.date.map { $0.weekday == 6 } == true,
+                 "«Recuérdame llamar a mamá el viernes» → recordatorio el viernes",
+                 "Se obtuvo: \(mum.kind) «\(mum.title)» \(mum.summary)")
+
+        let dinner = SmartParser.parse("Cena con Ana el 24 a las 21 2h")
+        r.expect(dinner.kind == .event && dinner.durationMinutes == 120
+                 && dinner.date.map { cal.component(.day, from: $0) == 24 && cal.component(.hour, from: $0) == 21 } == true,
+                 "«Cena con Ana el 24 a las 21 2h» → evento el día 24 de 21:00 a 23:00",
+                 "Se obtuvo: «\(dinner.title)» \(dinner.summary)")
+
+        let gym = SmartParser.parse("Gimnasio el lunes a las 7pm 90 min")
+        r.expect(gym.date.map { $0.weekday == 2 && cal.component(.hour, from: $0) == 19 } == true && gym.durationMinutes == 90,
+                 "«Gimnasio el lunes a las 7pm 90 min» → lunes 19:00, 90 min",
+                 "Se obtuvo: \(gym.summary)")
+
+        let bread = SmartParser.parse("Comprar pan")
+        r.expect(bread.kind == .reminder && bread.date == nil && bread.title == "Comprar pan",
+                 "«Comprar pan» → recordatorio sin fecha")
+
+        let bank = SmartParser.parse("Llamar al banco !")
+        r.expect(bank.priority && bank.title == "Llamar al banco", "Una «!» lo marca como importante")
+
+        let s = fresh()
+        s.capture(dentist, as: .event)
+        let ev = s.data.events.first
+        r.expect(ev?.title == "Dentista" && ev?.start == dentist.date
+                 && ev.map { $0.end.timeIntervalSince($0.start) == 3600 } == true,
+                 "Guardar «Dentista…» crea el evento con 1 h de duración")
+
+        s.capture(bread, as: .reminder)
+        r.equal(s.data.reminders.first { $0.title == "Comprar pan" }?.bucket, ReminderBucket.inbox,
+                "Guardar «Comprar pan» lo deja en la bandeja")
+
+        s.capture(mum, as: .reminder)
+        r.expect(s.data.reminders.first { $0.title == "Llamar a mamá" }?.dueDate == mum.date,
+                 "Guardar «Recuérdame… el viernes» le pone la fecha del viernes")
+
+        s.capture(bread, as: .event)
+        r.expect(s.data.events.contains { $0.title == "Comprar pan" }, "Puedes forzar que una frase se guarde como evento")
+    }
+
+    // MARK: Hábitos
+
+    private static func habits(_ r: DiagnosticRecorder) {
+        let s = fresh()
+        let read = Habit(name: "Leer")
+        s.upsert(read)
+        func get(_ h: Habit) -> Habit { s.data.habits.first { $0.id == h.id }! }
+
+        s.bumpHabit(read)
+        r.equal(s.habitValue(get(read), on: Date()), 1, "Marcar un hábito lo completa hoy")
+        s.bumpHabit(get(read))
+        r.equal(s.habitValue(get(read), on: Date()), 0, "Volver a tocarlo lo desmarca")
+
+        let water = Habit(name: "Agua", kind: .count, target: 8)
+        s.upsert(water)
+        s.bumpHabit(water, by: 3)
+        r.equal(s.habitValue(get(water), on: Date()), 3, "Un contador suma lo que añades")
+        s.bumpHabit(get(water), by: -10)
+        r.equal(s.habitValue(get(water), on: Date()), 0, "Un contador nunca baja de cero")
+
+        var streaky = Habit(name: "Correr")
+        for back in 1...3 { streaky.log[DayKey.of(today.adding(days: -back))] = 1 }
+        s.upsert(streaky)
+        r.equal(s.habitStreak(get(streaky)), 3, "La racha cuenta días seguidos aunque hoy aún no esté hecho")
+        s.bumpHabit(get(streaky))
+        r.equal(s.habitStreak(get(streaky)), 4, "Completarlo hoy suma un día a la racha")
+
+        let yesterday = today.adding(days: -1)
+        var weekly = Habit(name: "Yoga", weekdays: Set(1...7).subtracting([yesterday.weekday]))
+        weekly.log[DayKey.of(today)] = 1
+        weekly.log[DayKey.of(today.adding(days: -2))] = 1
+        s.upsert(weekly)
+        r.equal(s.habitStreak(get(weekly)), 2, "Los días que no tocan no rompen la racha")
+        r.expect(!s.isHabitDue(get(weekly), on: yesterday), "Un hábito no se pide los días que no tocan")
+
+        let summary = s.summary()
+        r.expect(summary.habitsTotal == 4 && summary.habitsDone == 2,
+                 "El resumen del día cuenta los hábitos hechos y los que tocan",
+                 "Se obtuvo \(summary.habitsDone) de \(summary.habitsTotal)")
+
+        s.delete(get(water))
+        r.expect(!s.data.habits.contains { $0.id == water.id }, "Borrar un hábito lo quita")
+        s.performUndo()
+        r.expect(s.data.habits.contains { $0.id == water.id }, "«Deshacer» recupera el hábito y su historial")
+    }
+
+    // MARK: Rutinas
+
+    private static func routines(_ r: DiagnosticRecorder) {
+        let s = fresh()
+        let steps = [RoutineStep(title: "Agua"), RoutineStep(title: "Estirar"), RoutineStep(title: "Planificar")]
+        var routine = DailyRoutine(name: "Mañana", time: at(7), steps: steps)
+        s.upsert(routine)
+        func get() -> DailyRoutine { s.data.routines.first { $0.id == routine.id }! }
+
+        r.equal(s.routineProgress(get(), on: Date()), 0, "Una rutina empieza el día sin pasos hechos")
+        s.toggleStep(steps[0], in: get())
+        r.expect(abs(s.routineProgress(get(), on: Date()) - 1.0 / 3) < 0.001, "Marcar un paso de tres → 33 %")
+        s.toggleStep(steps[1], in: get())
+        s.toggleStep(steps[2], in: get())
+        r.equal(s.routineProgress(get(), on: Date()), 1, "Marcar todos los pasos completa la rutina")
+        r.expect(s.agenda(on: today).first { $0.id == routine.id }?.done == true, "La rutina completa sale hecha en la agenda")
+        s.toggleStep(steps[0], in: get())
+        r.expect(abs(s.routineProgress(get(), on: Date()) - 2.0 / 3) < 0.001, "Desmarcar un paso baja el progreso")
+        r.equal(s.routineProgress(get(), on: today.adding(days: 1)), 0, "Cada día la rutina empieza de cero")
+
+        let item = s.agenda(on: today).first { $0.id == routine.id }
+        r.expect(item?.kind == .routine && item?.time.map { Calendar.app.component(.hour, from: $0) == 7 } == true,
+                 "La rutina aparece en la agenda a su hora")
+
+        routine = get()
+        routine.isActive = false
+        s.upsert(routine)
+        r.expect(!s.agenda(on: today).contains { $0.id == routine.id }, "Una rutina en pausa no sale en la agenda")
+    }
+
+    // MARK: Retos
+
+    private static func challenges(_ r: DiagnosticRecorder) {
+        let s = fresh()
+        let c = Challenge(length: .d7, title: "Sin azúcar", rules: ["Nada de azúcar añadido"], startDate: Date())
+        s.start(c)
+        r.equal(s.activeChallenge(.d7)?.id, c.id, "Un reto nuevo queda activo")
+        s.toggleChallengeDay(c)
+        let marked = s.data.challenges.first { $0.id == c.id }!
+        r.expect(marked.completedDays.contains(DayKey.of(Date())) && abs(marked.progress - 1.0 / 7) < 0.001,
+                 "Marcar hoy suma un día (1 de 7)")
+        s.toggleChallengeDay(marked)
+        r.expect(s.data.challenges.first { $0.id == c.id }!.completedDays.isEmpty, "Volver a tocarlo desmarca el día")
+        s.abandon(c)
+        r.expect(s.activeChallenge(.d7) == nil, "Abandonar un reto lo desactiva")
+
+        let day = Challenge(length: .h24, title: "Un día perfecto", rules: [], startDate: Date())
+        s.start(day)
+        s.toggleChallengeDay(day)
+        let done = s.data.challenges.first { $0.id == day.id }!
+        r.expect(done.isFinished && !done.isActive, "Completar todos los días termina el reto")
+    }
+
+    // MARK: Entreno
+
+    private static func workouts(_ r: DiagnosticRecorder) {
+        let ids = ExerciseLibrary.all.map(\.id)
+        r.equal(Set(ids).count, ids.count, "La biblioteca no tiene ejercicios repetidos")
+        let missing = StarterPlans.all.flatMap(\.templates).flatMap(\.exercises)
+            .map(\.exerciseID).filter { ExerciseLibrary.byID[$0] == nil }
+        r.expect(missing.isEmpty, "Todos los planes de inicio usan ejercicios que existen",
+                 "No existen: \(missing.joined(separator: ", "))")
+
+        let s = fresh()
+        guard let plan = StarterPlans.all.first else { return r.expect(false, "Hay planes de inicio") }
+        s.install(plan)
+        r.equal(s.data.templates.count, plan.templates.count, "Instalar un plan crea sus plantillas")
+        guard let t = s.data.templates.first, let first = t.exercises.first else { return }
+
+        s.startWorkout(from: t)
+        let active = s.activeSession
+        r.expect(active?.exercises.count == t.exercises.count
+                 && zip(active?.exercises ?? [], t.exercises).allSatisfy { $0.sets.count == $1.sets },
+                 "Empezar un entreno copia sus ejercicios y series")
+        r.expect(active?.completedSets == 0, "Un entreno empieza sin series hechas")
+
+        s.startWorkout(from: s.data.templates.last)
+        r.equal(s.activeSession?.id, active?.id, "No se puede empezar otro entreno con uno en curso")
+
+        for i in s.activeSession!.exercises[0].sets.indices {
+            s.activeSession!.exercises[0].sets[i].weight = 50
+            s.activeSession!.exercises[0].sets[i].reps = first.reps
+            s.activeSession!.exercises[0].sets[i].done = true
+        }
+        let expectedVolume = Double(first.sets * first.reps) * 50
+        r.equal(s.activeSession?.volume, expectedVolume, "El volumen en curso es series × reps × kg")
+        s.finishWorkout()
+        r.expect(s.activeSession == nil, "Terminar cierra el entreno en curso")
+        r.equal(s.data.sessions.count, 1, "Terminar guarda el entreno en el historial")
+        let saved = s.data.sessions.first
+        r.equal(saved?.exercises.count, 1, "Solo se guardan los ejercicios con series hechas")
+        r.equal(saved?.volume, expectedVolume, "El volumen guardado es correcto")
+        r.expect(saved?.end != nil, "El entreno guardado tiene hora de fin")
+        r.equal(s.workoutsThisWeek(), 1, "Cuenta como entreno de esta semana")
+        r.expect(s.workoutStreakWeeks() >= 1, "Mantiene la racha semanal")
+
+        let increment = s.data.weightIncrement
+        r.equal(s.overloadSuggestion(for: first.exerciseID, targetReps: first.reps), 50 + increment,
+                "Si completas todas las reps, propone subir \(increment.clean) kg")
+        r.equal(s.overloadSuggestion(for: first.exerciseID, targetReps: first.reps + 5), nil,
+                "Si no llegas a las reps objetivo, no propone subir")
+
+        s.startWorkout(from: t)
+        r.equal(s.activeSession?.exercises.first?.sets.first?.weight, 50 + increment,
+                "El siguiente entreno ya trae el peso propuesto")
+        s.discardWorkout()
+        r.expect(s.activeSession == nil && s.data.sessions.count == 1, "Descartar no guarda nada")
+
+        s.startWorkout(from: t)
+        s.finishWorkout()
+        r.equal(s.data.sessions.count, 1, "Un entreno sin series hechas no se guarda")
+
+        r.expect(s.isPR(exerciseID: first.exerciseID, set: SetLog(reps: first.reps, weight: 80, done: true)),
+                 "Levantar más que nunca cuenta como récord")
+        r.expect(!s.isPR(exerciseID: first.exerciseID, set: SetLog(reps: first.reps, weight: 20, done: true)),
+                 "Levantar menos no es récord")
+        let pr = s.personalRecords().first { $0.exercise.id == first.exerciseID }
+        r.expect(pr.map { abs($0.oneRM - 50 * (1 + Double(first.reps) / 30)) < 0.01 } == true,
+                 "El 1RM estimado usa la fórmula de Epley")
+
+        s.repeatLastWorkout()
+        r.expect(s.activeSession?.exercises.count == 1 && s.activeSession?.completedSets == 0,
+                 "Repetir el último entreno copia sus series sin completar")
+        s.discardWorkout()
+
+        s.startWorkout(from: nil)
+        r.expect(s.activeSession?.name == "Entreno libre" && s.activeSession?.exercises.isEmpty == true,
+                 "Se puede empezar un entreno libre vacío")
+        s.discardWorkout()
+
+        let todayTemplate = WorkoutTemplate(name: "Hoy toca", exercises: t.exercises, weekdays: [Date().weekday])
+        s.upsert(todayTemplate)
+        r.expect(s.agenda(on: today).contains { $0.id == todayTemplate.id && $0.kind == .workout },
+                 "Un entreno programado para hoy sale en la agenda")
+
+        s.addWeight(80)
+        s.addWeight(79.5)
+        r.expect(s.data.bodyWeights.count == 1 && s.data.bodyWeights.last?.kg == 79.5,
+                 "Registrar el peso dos veces el mismo día guarda solo el último")
+    }
+
+    // MARK: Salud
+
+    private static func health(_ r: DiagnosticRecorder) {
+        let s = fresh()
+        r.expect(s.readinessToday() == nil, "Sin datos de Salud no se inventa la preparación")
+
+        let days: [HealthDay] = (1...10).reversed().map { back in
+            HealthDay(date: today.adding(days: -back), steps: 8000, sleepMinutes: 420, activeKcal: 400,
+                      restingHR: 60, hrv: 50)
+        }
+        let good = HealthSnapshot(days: days + [HealthDay(date: today, steps: 9000, sleepMinutes: 480,
+                                                          activeKcal: 500, restingHR: 55, hrv: 60)])
+        let bad = HealthSnapshot(days: days + [HealthDay(date: today, steps: 2000, sleepMinutes: 300,
+                                                         activeKcal: 100, restingHR: 66, hrv: 40)])
+        let g = good.readiness(on: Date()), b = bad.readiness(on: Date())
+        r.expect(g.map { $0 >= 80 && $0 <= 100 } == true, "Dormir bien, VFC alta y pulso bajo → preparación alta",
+                 "Se obtuvo \(g.map(String.init) ?? "nada")")
+        r.expect(b.map { $0 < 60 && $0 >= 0 } == true, "Dormir poco, VFC baja y pulso alto → preparación baja",
+                 "Se obtuvo \(b.map(String.init) ?? "nada")")
+        r.equal(HealthSnapshot.readinessLabel(85), "Listo para apretar", "85 o más → «Listo para apretar»")
+        r.equal(HealthSnapshot.readinessLabel(70), "Entreno moderado", "Entre 60 y 79 → «Entreno moderado»")
+        r.equal(HealthSnapshot.readinessLabel(40), "Prioriza recuperar", "Menos de 60 → «Prioriza recuperar»")
+        r.equal(good.baseline(\.restingHR, before: Date()), 60, "La media personal no incluye el día de hoy")
+
+        var noSleep = good
+        noSleep.days[noSleep.days.count - 1].sleepMinutes = 0
+        r.expect(noSleep.readiness(on: Date()) != nil, "Sin sueño registrado se calcula con el pulso y la VFC")
+
+        s.loadDemoHealth()
+        r.equal(s.data.health?.days.count, 30, "Los datos de ejemplo cubren 30 días")
+        r.expect(s.readinessToday().map { (0...100).contains($0) } == true, "La preparación está entre 0 y 100")
+
+        let week = s.report(.week)
+        r.equal(week.bars.count, 7, "El informe semanal tiene 7 barras")
+        r.equal(week.bars.filter(\.isCurrent).count, 1, "El informe semanal resalta solo hoy")
+        r.equal(week.metricName, "Preparación media", "Con datos de Salud el informe muestra la preparación")
+        r.equal(s.report(.year).bars.count, 12, "El informe anual tiene 12 meses")
+        r.expect((4...6).contains(s.report(.month).bars.count), "El informe mensual tiene una barra por semana")
+        r.expect(!s.coachInsight(week).isEmpty, "El Coach Life OS escribe un resumen")
+
+        let empty = fresh()
+        r.equal(empty.report(.week).metricName, "Minutos de entreno al día",
+                "Sin datos de Salud el informe muestra minutos de entreno")
+    }
+
+    // MARK: DetoxM
+
+    private static func detox(_ r: DiagnosticRecorder) {
+        let s = fresh()
+        r.expect(!s.detoxSummary(on: Date()).hasData, "Sin datos de uso, DetoxM no se inventa cifras")
+        s.loadDemoUsage()
+        let sum = s.detoxSummary(on: Date())
+        r.expect(sum.hasData, "Con datos de uso hay resumen del día")
+        r.equal(sum.total, sum.productive + sum.neutral + sum.unproductive,
+                "El total es la suma de productivo, neutral e improductivo")
+        r.expect((0...1).contains(sum.productivity), "La productividad va de 0 a 100 %")
+        r.equal(s.hourly(on: Date()).count, 24, "El uso por horas tiene 24 franjas")
+
+        if let app = s.apps(on: Date()).first(where: { s.category(of: $0) != .productive }) {
+            s.setCategory(.productive, for: app)
+            r.equal(s.category(of: app), AppCategory.productive, "Puedes cambiar la categoría de una app")
+            r.equal(s.detoxSummary(on: Date()).productive, sum.productive + app.seconds,
+                    "Cambiar la categoría recalcula el tiempo productivo")
+        }
+
+        s.startDetox(minutes: 30)
+        r.expect(s.activeDetox?.goalMinutes == 30, "Empezar una desconexión la deja en marcha")
+        s.startDetox(minutes: 10)
+        r.equal(s.data.detoxSessions.filter { $0.end == nil }.count, 1, "No puede haber dos desconexiones a la vez")
+        s.stopDetox()
+        r.expect(s.activeDetox == nil && s.data.detoxSessions.last?.end != nil, "Parar la desconexión la guarda")
+        r.equal(DetoxSession(start: Date().addingTimeInterval(-1900), end: Date(), goalMinutes: 30).reachedGoal, true,
+                "Llegar a los minutos objetivo cuenta como conseguido")
+        r.equal(4380.usageText, "1h 13m", "Los tiempos se escriben como «1h 13m»")
+    }
+
+    // MARK: Datos
+
+    private static func dataChecks(_ r: DiagnosticRecorder) {
+        let s = fresh()
+        s.loadDemo()
+        let d = s.data
+        r.expect(!d.events.isEmpty && !d.reminders.isEmpty && !d.habits.isEmpty && !d.routines.isEmpty
+                 && !d.challenges.isEmpty && !d.templates.isEmpty && !d.sessions.isEmpty
+                 && !d.usage.isEmpty && d.health != nil,
+                 "Los datos de ejemplo rellenan todas las secciones")
+
+        do {
+            let raw = try JSONEncoder().encode(d)
+            let back = try JSONDecoder().decode(AppData.self, from: raw)
+            r.expect(back.events.count == d.events.count && back.reminders.count == d.reminders.count
+                     && back.habits.count == d.habits.count && back.routines.count == d.routines.count
+                     && back.challenges.count == d.challenges.count && back.templates.count == d.templates.count
+                     && back.sessions.count == d.sessions.count && back.bodyWeights.count == d.bodyWeights.count
+                     && back.usage.count == d.usage.count && back.health?.days.count == d.health?.days.count
+                     && back.userName == d.userName && back.habits.map(\.log) == d.habits.map(\.log),
+                     "Guardar y volver a leer conserva todos los datos")
+        } catch {
+            r.expect(false, "Guardar y volver a leer conserva todos los datos", "\(error)")
+        }
+
+        let blank = try? JSONDecoder().decode(AppData.self, from: Data("{}".utf8))
+        r.expect(blank?.waterGoal == 8 && blank?.events.isEmpty == true, "Un archivo vacío se abre con valores por defecto")
+
+        let future = try? JSONDecoder().decode(AppData.self, from: Data(#"{"userName":"Ana","campoNuevo":1}"#.utf8))
+        r.equal(future?.userName, "Ana", "Un archivo de una versión más nueva se sigue pudiendo abrir")
+
+        let v1 = try? JSONDecoder().decode(AppData.self, from: Data(#"{"seeded":true}"#.utf8))
+        r.equal(v1?.onboarded, true, "Quien venía de la versión 1 no vuelve a ver la bienvenida")
+
+        if let url = s.exportURL() {
+            let dec = JSONDecoder()
+            dec.dateDecodingStrategy = .iso8601
+            let ok = (try? Data(contentsOf: url)).flatMap { try? dec.decode(AppData.self, from: $0) } != nil
+            r.expect(ok, "La copia de seguridad (JSON) se puede volver a leer")
+            try? FileManager.default.removeItem(at: url)
+        } else {
+            r.expect(false, "Se puede exportar una copia de seguridad")
+        }
+
+        s.data.appearance = .dark
+        s.resetAll()
+        r.expect(s.data.events.isEmpty && s.data.sessions.isEmpty && s.data.appearance == .dark && s.activeSession == nil,
+                 "«Borrar todos los datos» vacía todo pero respeta el tema")
+    }
+}

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.ritmo.planner</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>ritmo</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleDisplayName</key>
+	<string>Life OS</string>
+	<key>CFBundleShortVersionString</key>
+	<string>3.1</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>es</string>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Life OS lee tu sueño, pasos, frecuencia cardiaca, VFC, calorías activas y peso para calcular tu preparación diaria y adaptar tus entrenos. Nada sale de tu iPhone.</string>
+	<key>UIBackgroundModes</key>
+	<array/>
+</dict>
+</plist>
