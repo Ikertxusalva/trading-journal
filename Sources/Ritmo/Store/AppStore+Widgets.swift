@@ -48,7 +48,8 @@ extension AppStore {
                 workout.nextName = t.name
                 workout.nextEmoji = t.emoji
                 let hour = self.agenda(on: date).first { $0.kind == .workout }?.time
-                workout.nextDate = WidgetSnapshot.stamp(hour ?? date.startOfDay)
+                let start: Date = hour ?? date.startOfDay
+                workout.nextDate = WidgetSnapshot.stamp(start)
                 break
             }
         }
