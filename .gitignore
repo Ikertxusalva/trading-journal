@@ -10,3 +10,4 @@ DerivedData/
 /xtool
 Runner/*.xcodeproj
 Runner/Generated-Info.plist
+build/
