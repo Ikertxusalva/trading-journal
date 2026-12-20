@@ -123,6 +123,17 @@ enum Diagnostics {
         r.info("Widgets", group ? "Conectados (App Group \(WidgetShared.groupID))"
                : "Sin App Group: los widgets muestran un ejemplo. Reinstala la .ipa con Sideloadly",
                warning: !group)
+        if let folder = UserDefaults.standard.string(forKey: Backup.Key.folderName) {
+            let last = UserDefaults.standard.double(forKey: Backup.Key.lastFolderBackup)
+            let error = UserDefaults.standard.string(forKey: Backup.Key.lastError)
+            r.info("Copias de seguridad", error ?? "En «\(folder)» · "
+                   + (last > 0 ? "última \(Date(timeIntervalSince1970: last).formatted("dMMMHHmm"))" : "aún no hay ninguna"),
+                   warning: error != nil)
+        } else {
+            let local = store.localBackupDirectory.map { Backup.datedBackups(in: $0).count } ?? 0
+            r.info("Copias de seguridad", "Solo en este iPhone (\(local) copias). Elige una carpeta de iCloud Drive en Ajustes",
+                   warning: true)
+        }
         r.info("Tiempo de uso", d.screenTimeLinked ? "Conectado" : "Sin conectar: DetoxM usa tus sesiones y datos de ejemplo")
         return r.checks
     }
@@ -395,6 +406,17 @@ enum Diagnostics {
                  "El resumen del día cuenta los hábitos hechos y los que tocan",
                  "Se obtuvo \(summary.habitsDone) de \(summary.habitsTotal)")
 
+        // Constancia: el historial anterior a la fecha de creación también cuenta
+        // (pasa con los datos de ejemplo y al restaurar una copia).
+        let h = fresh()
+        var old = Habit(name: "Estirar")
+        old.log[DayKey.of(today.adding(days: -10))] = 1
+        h.upsert(old)
+        r.equal(h.habitStart(old), today.adding(days: -10), "Un hábito cuenta desde su primer registro si es anterior a su creación")
+        r.equal(h.habitCompletion(on: today.adding(days: -10)), 1.0, "La constancia muestra los días registrados antes de crear el hábito")
+        r.equal(h.habitCompletion(on: today.adding(days: -11)), nil, "Antes del primer registro el hábito no cuenta en la constancia")
+        r.equal(h.habitCompletion(on: today.adding(days: -5)), 0.0, "Un día sin hacer el hábito cuenta como no cumplido")
+
         s.delete(get(water))
         r.expect(!s.data.habits.contains { $0.id == water.id }, "Borrar un hábito lo quita")
         s.performUndo()
@@ -661,6 +683,47 @@ enum Diagnostics {
         } else {
             r.expect(false, "Se puede exportar una copia de seguridad")
         }
+
+        // Copias de seguridad
+        if let raw = Backup.encode(d), let back = Backup.decode(raw) {
+            r.expect(back.habits.map(\.log) == d.habits.map(\.log) && back.events.count == d.events.count
+                     && back.sessions.count == d.sessions.count,
+                     "Una copia automática se vuelve a leer con todos los datos")
+        } else {
+            r.expect(false, "Una copia automática se vuelve a leer con todos los datos")
+        }
+        let internalFormat = (try? JSONEncoder().encode(d)).flatMap(Backup.decode)
+        r.equal(internalFormat?.events.count, d.events.count, "Se puede restaurar también el archivo interno de la app")
+        r.expect(Backup.decode(Data(#"{"foo":1}"#.utf8)) == nil && Backup.decode(Data("hola".utf8)) == nil,
+                 "Un archivo que no es de Life OS no se acepta como copia")
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lifeos-prueba-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        do {
+            for back in stride(from: 5, through: 0, by: -1) {
+                try Backup.write(Data("{\"seeded\":true,\"userName\":\"\(back)\"}".utf8), to: dir, keep: 3,
+                                 includeLatest: true, now: today.adding(days: -back))
+            }
+            let dated = Backup.datedBackups(in: dir).map(\.lastPathComponent)
+            r.equal(dated, [0, 1, 2].map { Backup.datedName(for: today.adding(days: -$0)) },
+                    "Se guarda una copia por día y se borran las más antiguas")
+            let latest = try Data(contentsOf: dir.appendingPathComponent(Backup.latestName))
+            r.equal(Backup.decode(latest)?.userName, "0", "La copia «más reciente» es la última que se hizo")
+        } catch {
+            r.expect(false, "Se guarda una copia por día y se borran las más antiguas", "\(error)")
+        }
+
+        let rs = fresh()
+        rs.data.userName = "Antes"
+        var restored = d
+        restored.onboarded = false
+        rs.restore(restored)
+        r.expect(rs.data.userName == d.userName && rs.data.habits.count == d.habits.count && rs.data.onboarded,
+                 "Restaurar una copia sustituye los datos (sin volver a la bienvenida)")
+        rs.performUndo()
+        r.equal(rs.data.userName, "Antes", "«Deshacer» tras restaurar recupera los datos anteriores")
+        r.expect(rs.localBackupDirectory == nil && rs.backupFolderURL == nil && !rs.backUpNow(),
+                 "En modo de prueba las copias no escriben en disco")
 
         s.data.appearance = .dark
         s.resetAll()

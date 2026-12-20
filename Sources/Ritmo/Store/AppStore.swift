@@ -476,6 +476,22 @@ final class AppStore: ObservableObject {
         habit.weekdays.contains(date.weekday)
     }
 
+    /// Día desde el que cuenta un hábito: cuando se creó o su primer registro, lo que sea antes.
+    /// (Un historial restaurado o importado puede ser anterior a la fecha de creación.)
+    func habitStart(_ habit: Habit) -> Date {
+        let firstLog = habit.log.compactMap { $0.value > 0 ? DayKey.date($0.key) : nil }.min()
+        return min(habit.createdAt, firstLog ?? habit.createdAt).startOfDay
+    }
+
+    /// Proporción de hábitos cumplidos un día (0…1), o nil si ese día no tocaba ninguno.
+    func habitCompletion(on date: Date) -> Double? {
+        let day = date.startOfDay
+        let due = data.habits.filter { isHabitDue($0, on: day) && habitStart($0) <= day }
+        guard !due.isEmpty else { return nil }
+        let done = due.filter { habitValue($0, on: day) >= $0.target }.count
+        return Double(done) / Double(due.count)
+    }
+
     func bumpHabit(_ habit: Habit, on date: Date = Date(), by delta: Int = 1) {
         guard let i = data.habits.firstIndex(where: { $0.id == habit.id }) else { return }
         let key = DayKey.of(date)

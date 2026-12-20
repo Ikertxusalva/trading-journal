@@ -506,10 +506,8 @@ struct HabitHeatmap: View {
 
     private func color(for day: Date) -> Color {
         if day > Date() { return Theme.fill.opacity(0.5) }
-        let due = store.data.habits.filter { store.isHabitDue($0, on: day) && $0.createdAt.startOfDay <= day }
-        guard !due.isEmpty else { return Theme.fill }
-        let ratio = Double(due.filter { store.habitValue($0, on: day) >= $0.target }.count) / Double(due.count)
-        return ratio == 0 ? Theme.fill : Theme.habit.opacity(0.25 + 0.75 * ratio)
+        guard let ratio = store.habitCompletion(on: day), ratio > 0 else { return Theme.fill }
+        return Theme.habit.opacity(0.25 + 0.75 * ratio)
     }
 }
 

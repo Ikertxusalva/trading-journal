@@ -17,6 +17,16 @@ Sistema visual propio (`Sources/Ritmo/Theme/Theme.swift`), inspirado en interfac
 - **Cifras protagonistas** con decimales pequeños, **etiquetas monoespaciadas** en mayúsculas para metadatos, titulares con tracking negativo y degradado.
 - **Barras segmentadas** de progreso, puntos de estado y una **trama de puntos** sutil en las cabeceras.
 
+## Novedades de la versión 3.2: copias de seguridad
+
+- **Copia automática en iCloud Drive**: en *Ajustes → Copia de seguridad* eliges una carpeta (normalmente de iCloud Drive) y, cada vez que sales de Life OS, se guarda ahí `LifeOS-copia.json` (la más reciente) y una copia por día (`LifeOS-copia-AAAA-MM-DD.json`, las últimas 14). Si borras la app o cambias de iPhone, tus datos siguen en iCloud.
+- Usa el selector de carpetas de iOS, así que **funciona con un Apple ID gratuito** (instalando con xtool o Sideloadly); no necesita el permiso de iCloud de una cuenta de desarrollador de pago.
+- **Copias en el iPhone**: además se guardan 7 copias diarias en *Archivos → En mi iPhone → Life OS → Copias*.
+- **Restaurar**: *Restaurar desde una copia…* acepta las copias automáticas, las exportaciones y el archivo interno `ritmo.json`. Antes de sustituir nada guarda tus datos actuales en `Copias/LifeOS-antes-de-restaurar.json` y ofrece «Deshacer». Rechaza archivos que no son de Life OS.
+- **Arreglos**: el mapa de *Constancia* ya muestra el historial anterior a la fecha de creación del hábito (por ejemplo, tras restaurar una copia), y la Agenda ya no dice «Todo sincronizado».
+
+Código: `Store/AppStore+Backup.swift` y `BackupSection` en `Views/Settings/SettingsView.swift`. Las pruebas están en la sección «Datos» del diagnóstico.
+
 ## Novedades de la versión 3.1: widgets
 
 ![Widgets de Life OS](docs/widgets.jpg)
@@ -66,7 +76,7 @@ Código: vistas y datos compartidos en `Sources/Ritmo/Widgets` (se compilan en l
 | **DetoxM** | Métricas de uso del móvil: productividad, tiempo improductivo y total (con comparación frente a tu media), tiempo sin móvil, límite diario, desbloqueos, uso por horas (productivo arriba, improductivo abajo), apps con categoría editable (productiva / neutral / improductiva) y sesiones de desconexión con temporizador y aviso. |
 | **Rutina** | Crear rutinas (bloques de pasos a una hora y días concretos), vista "Programadas", rutinas activas, **retos** de 24 h, 48 h, 7, 21, 30 y 66 días con reglas diarias y calendario, y **hábitos** (sí/no, contador o minutos) con rachas, recordatorios y mapa de constancia. |
 
-Los datos se guardan en local (JSON en Documentos). No hay cuentas ni servidores.
+Los datos se guardan en local (JSON en Documentos), con copias automáticas en la carpeta que elijas (iCloud Drive). No hay cuentas ni servidores.
 
 ### DetoxM y los datos del iPhone
 

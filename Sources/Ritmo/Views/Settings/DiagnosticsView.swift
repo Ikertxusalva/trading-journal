@@ -280,6 +280,6 @@ struct ManualCheck: Identifiable {
         ManualCheck(id: "persist", title: "Se guarda todo",
                     how: "Cierra Life OS del todo (desliza hacia arriba) y ábrela: todo lo anterior debe seguir ahí."),
         ManualCheck(id: "backup", title: "Copia de seguridad",
-                    how: "Ajustes → Exportar mis datos y compártelo (por ejemplo, a Archivos)."),
+                    how: "Ajustes → Copia de seguridad → elige una carpeta de iCloud Drive. Sal de Life OS y comprueba en Archivos que aparece LifeOS-copia.json. Después, «Restaurar desde una copia…» con ese archivo."),
     ]
 }

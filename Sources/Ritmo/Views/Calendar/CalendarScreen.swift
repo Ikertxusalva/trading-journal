@@ -18,7 +18,7 @@ struct CalendarScreen: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    ScreenHeader(title: "Agenda", subtitle: "Por día, semana o mes. Todo sincronizado.")
+                    ScreenHeader(title: "Agenda", subtitle: "Por día, semana o mes, todo en un sitio.")
 
                     modePicker
                     navigator
