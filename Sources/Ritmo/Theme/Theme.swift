@@ -3,56 +3,69 @@ import UIKit
 
 // MARK: - Tokens
 
-/// Sistema de diseño de Ritmo: colores semánticos que se adaptan a claro/oscuro,
-/// escala tipográfica, espaciados y radios. Toda la app usa solo estos valores.
+/// Sistema de diseño "Ritmo 3": base monocroma de alto contraste (inspirada en
+/// Vest Markets y Geist), un único verde de marca y color solo donde añade
+/// significado. Superficies con borde hairline en lugar de sombras.
 enum Theme {
     // Superficies
-    static let background = Color.dynamic(light: 0xF2F2F4, dark: 0x000000)
-    static let card = Color.dynamic(light: 0xFFFFFF, dark: 0x1C1C1E)
-    static let cardHighlight = Color.dynamic(light: 0xFFFFFF, dark: 0x262628)
-    static let fill = Color.dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.05, darkAlpha: 0.08)
-    static let fillStrong = Color.dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.09, darkAlpha: 0.14)
-    static let stroke = Color.dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.06, darkAlpha: 0.08)
+    static let background = Color.dynamic(light: 0xEEEEEE, dark: 0x0A0A0A)
+    static let card = Color.dynamic(light: 0xFFFFFF, dark: 0x121413)
+    static let cardHighlight = Color.dynamic(light: 0xF8F8F8, dark: 0x181B19)
+    static let fill = Color.dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.045, darkAlpha: 0.07)
+    static let fillStrong = Color.dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.12)
+    static let stroke = Color.dynamic(light: 0xE1E1E1, dark: 0x262626)
+    static let strokeStrong = Color.dynamic(light: 0xCFCFCF, dark: 0x3A3A3A)
 
     // Texto
-    static let textPrimary = Color.dynamic(light: 0x0B0B0F, dark: 0xFFFFFF)
-    static let textSecondary = Color.dynamic(light: 0x3C3C43, dark: 0xEBEBF5, lightAlpha: 0.62, darkAlpha: 0.62)
-    static let textTertiary = Color.dynamic(light: 0x3C3C43, dark: 0xEBEBF5, lightAlpha: 0.32, darkAlpha: 0.32)
+    static let textPrimary = Color.dynamic(light: 0x0B0B0B, dark: 0xF2F2F2)
+    static let textSecondary = Color.dynamic(light: 0x737373, dark: 0x9E9E9E)
+    static let textTertiary = Color.dynamic(light: 0xA3A3A3, dark: 0x5E5E5E)
     /// Color "invertido": negro en modo claro, blanco en modo oscuro.
-    static let inverse = Color.dynamic(light: 0x0B0B0F, dark: 0xFFFFFF)
-    static let onInverse = Color.dynamic(light: 0xFFFFFF, dark: 0x0B0B0F)
+    static let inverse = Color.dynamic(light: 0x0B0B0B, dark: 0xF2F2F2)
+    static let onInverse = Color.dynamic(light: 0xF8F8F8, dark: 0x0B0B0B)
 
-    // Acentos por sección
-    static let accent = Color.dynamic(light: 0x1E9E5A, dark: 0x9EEDB3)     // verde (éxito, "Activo")
-    static let workout = Color.dynamic(light: 0x5E9B00, dark: 0xA3E635)    // lima
-    static let calendar = Color.dynamic(light: 0x2F6BEA, dark: 0x73A8FF)   // azul
-    static let reminder = Color.dynamic(light: 0xD9822B, dark: 0xFFB85C)   // ámbar
-    static let habit = Color.dynamic(light: 0x7B5CE0, dark: 0xC79EFF)      // lavanda
-    static let danger = Color.dynamic(light: 0xD93B45, dark: 0xFF7A85)
+    // Marca y señales
+    static let brand = Color.dynamic(light: 0x194430, dark: 0x57BC8A)
+    static let brandSoft = Color.dynamic(light: 0xDAE9E0, dark: 0x0E2A1C)
+    static let positive = Color.dynamic(light: 0x00AB60, dark: 0x00D98F)
+    static let warning = Color.dynamic(light: 0xC98F00, dark: 0xEFB300)
+    static let info = Color.dynamic(light: 0x0077C6, dark: 0x3FA3F0)
 
-    static let palette: [Color] = [calendar, accent, reminder, habit, danger, workout]
+    // Acentos por sección (contenidos, legibles en ambos modos)
+    static let accent = positive
+    static let workout = Color.dynamic(light: 0x008F76, dark: 0x2FD3A8)    // verde azulado
+    static let calendar = info                                             // azul
+    static let reminder = Color.dynamic(light: 0xCF752D, dark: 0xEE8545)   // naranja
+    static let habit = Color.dynamic(light: 0x7A55C4, dark: 0xA88AE0)      // violeta
+    static let danger = Color.dynamic(light: 0xDE1C4E, dark: 0xF0466F)
+
+    static let palette: [Color] = [calendar, workout, reminder, habit, danger, warning]
 
     static func color(_ index: Int) -> Color {
         palette[((index % palette.count) + palette.count) % palette.count]
     }
 
-    // Formas y espacios
-    static let radius: CGFloat = 22
+    // Formas y espacios (base 4)
+    static let radius: CGFloat = 16
+    static let radiusControl: CGFloat = 10
     static let padding: CGFloat = 20
     enum Space {
         static let xs: CGFloat = 4, s: CGFloat = 8, m: CGFloat = 12, l: CGFloat = 16, xl: CGFloat = 24, xxl: CGFloat = 32
     }
 
-    // Tipografía (todas escalan con Dynamic Type)
+    // Tipografía: sans neutra para UI, mono para metadatos y cifras pequeñas.
     enum Font {
-        static let largeTitle = SwiftUI.Font.system(.largeTitle, design: .rounded).weight(.bold)
-        static let title = SwiftUI.Font.system(.title2, design: .rounded).weight(.bold)
-        static let section = SwiftUI.Font.system(.title3, design: .rounded).weight(.semibold)
-        static let headline = SwiftUI.Font.system(.headline, design: .rounded)
+        static let largeTitle = SwiftUI.Font.system(.largeTitle).weight(.semibold)
+        static let title = SwiftUI.Font.system(.title2).weight(.semibold)
+        static let section = SwiftUI.Font.system(.title3).weight(.semibold)
+        static let headline = SwiftUI.Font.system(.headline)
         static let body = SwiftUI.Font.system(.body)
         static let callout = SwiftUI.Font.system(.callout)
         static let caption = SwiftUI.Font.system(.caption)
-        static let metric = SwiftUI.Font.system(.title2, design: .rounded).weight(.semibold).monospacedDigit()
+        static let metric = SwiftUI.Font.system(.title2).weight(.semibold).monospacedDigit()
+        /// Etiquetas técnicas en mayúsculas: "SERIE", "HOY", "PNL".
+        static let label = SwiftUI.Font.system(.caption2, design: .monospaced).weight(.medium)
+        static let mono = SwiftUI.Font.system(.footnote, design: .monospaced)
     }
 }
 
@@ -84,16 +97,17 @@ struct CardModifier: ViewModifier {
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content
             .padding(padding)
-            .background(
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(Theme.card)
-                    .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.05), radius: 10, y: 4)
-            )
+            .background(shape.fill(Theme.card))
+            .overlay(shape.strokeBorder(Theme.stroke, lineWidth: 1))
+            // Brillo hairline arriba (bisel sutil, como las cards de Vest)
             .overlay(
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(Theme.stroke, lineWidth: 1)
+                shape.strokeBorder(
+                    LinearGradient(colors: [.white.opacity(scheme == .dark ? 0.07 : 0.0), .clear],
+                                   startPoint: .top, endPoint: .center),
+                    lineWidth: 1)
             )
     }
 }
@@ -118,33 +132,43 @@ struct PressableStyle: ButtonStyle {
     }
 }
 
-// MARK: - Fondo de círculos concéntricos
+// MARK: - Fondo con trama de puntos
 
-/// Círculos concéntricos difuminados (pantalla de Rutinas). Se atenúan en modo claro.
+/// Trama de puntos sutil que se desvanece hacia abajo, con un halo de marca
+/// muy tenue arriba. Se usa en las cabeceras de pantalla.
 struct ConcentricBackground: View {
+    var height: CGFloat = 420
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            ZStack {
-                ForEach(0..<4, id: \.self) { i in
-                    let size = w * (0.7 + CGFloat(i) * 0.5)
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                colors: [Theme.inverse.opacity(0), Theme.inverse.opacity(scheme == .dark ? 0.07 : 0.035)],
-                                center: .center, startRadius: 0, endRadius: size / 2
-                            )
-                        )
-                        .frame(width: size, height: size)
-                        .shadow(color: .black.opacity(scheme == .dark ? 0.8 : 0.06), radius: 30)
+        VStack(spacing: 0) {
+            Canvas { ctx, size in
+                let step: CGFloat = 14
+                let dot = Theme.inverse.opacity(scheme == .dark ? 0.16 : 0.13)
+                var y: CGFloat = step / 2
+                while y < size.height {
+                    var x: CGFloat = step / 2
+                    while x < size.width {
+                        ctx.fill(Path(ellipseIn: CGRect(x: x - 0.75, y: y - 0.75, width: 1.5, height: 1.5)), with: .color(dot))
+                        x += step
+                    }
+                    y += step
                 }
             }
-            .position(x: w * 0.2, y: w * 0.35)
+            .frame(height: height)
+            .mask(LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom))
+            .overlay(alignment: .top) {
+                Ellipse()
+                    .fill(Theme.brand.opacity(scheme == .dark ? 0.18 : 0.08))
+                    .frame(width: 420, height: 220)
+                    .blur(radius: 70)
+                    .offset(y: -90)
+            }
+            Spacer(minLength: 0)
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -153,12 +177,20 @@ struct ConcentricBackground: View {
 struct ScreenHeader: View {
     let title: String
     var subtitle: String? = nil
+    var eyebrow: String? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
+            if let eyebrow {
+                MonoLabel(text: eyebrow)
+            }
             Text(title)
-                .font(Theme.Font.largeTitle)
-                .foregroundStyle(Theme.textPrimary)
+                .font(.system(size: 36, weight: .semibold))
+                .tracking(-1.2)
+                .foregroundStyle(
+                    LinearGradient(colors: [Theme.textPrimary, Theme.textPrimary.opacity(0.55)],
+                                   startPoint: .leading, endPoint: .trailing)
+                )
             if let subtitle {
                 Text(subtitle)
                     .font(Theme.Font.callout)
@@ -168,6 +200,84 @@ struct ScreenHeader: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Etiqueta monoespaciada en mayúsculas para metadatos.
+struct MonoLabel: View {
+    let text: String
+    var color: Color = Theme.textSecondary
+
+    var body: some View {
+        Text(text.uppercased())
+            .font(Theme.Font.label)
+            .tracking(0.6)
+            .foregroundStyle(color)
+    }
+}
+
+/// Cifra protagonista con decimales más pequeños: 76.4 → "76" + ".4".
+struct BigNumber: View {
+    let value: Double
+    var decimals = 1
+    var prefix = ""
+    var suffix = ""
+    var size: CGFloat = 34
+    var color: Color = Theme.textPrimary
+
+    var body: some View {
+        let text = String(format: "%.\(decimals)f", value)
+        let parts = text.split(separator: ".", maxSplits: 1).map(String.init)
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(prefix + parts[0])
+                .font(.system(size: size, weight: .semibold).monospacedDigit())
+                .tracking(-size * 0.03)
+            if parts.count > 1 && decimals > 0 {
+                Text("," + parts[1])
+                    .font(.system(size: size * 0.58, weight: .semibold).monospacedDigit())
+                    .opacity(0.7)
+            }
+            if !suffix.isEmpty {
+                Text(" " + suffix)
+                    .font(.system(size: size * 0.4, weight: .medium))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .foregroundStyle(color)
+        .contentTransition(.numericText())
+    }
+}
+
+/// Barra segmentada (estilo "Account Health"): n segmentos, k encendidos.
+struct SegmentedBar: View {
+    var progress: Double
+    var segments = 5
+    var tint: Color = Theme.positive
+    var height: CGFloat = 6
+
+    var body: some View {
+        let lit = Int((min(1, max(0, progress)) * Double(segments)).rounded(.up))
+        HStack(spacing: 4) {
+            ForEach(0..<segments, id: \.self) { i in
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(i < lit ? tint : Theme.fill)
+            }
+        }
+        .frame(height: height)
+        .animation(.spring(response: 0.4), value: lit)
+        .accessibilityElement()
+        .accessibilityLabel("Progreso")
+        .accessibilityValue("\(Int(min(1, progress) * 100)) por ciento")
+    }
+}
+
+/// Punto de estado con halo ("Online", "Activo").
+struct StatusDot: View {
+    var color: Color = Theme.positive
+    var body: some View {
+        Circle().fill(color).frame(width: 7, height: 7)
+            .background(Circle().fill(color.opacity(0.25)).frame(width: 13, height: 13))
+            .accessibilityHidden(true)
     }
 }
 
@@ -210,7 +320,8 @@ struct LaurelTitle: View {
                 .font(.system(size: size * 1.7, weight: .regular))
                 .foregroundStyle(tint)
             Text(text)
-                .font(.system(size: size, weight: .semibold, design: .rounded))
+                .font(.system(size: size, weight: .semibold))
+                .tracking(-0.4)
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -260,8 +371,12 @@ struct IconBadge: View {
             .foregroundStyle(filled ? Theme.onInverse : tint)
             .frame(width: size, height: size)
             .background(
-                RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
-                    .fill(filled ? tint : tint.opacity(0.15))
+                RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                    .fill(filled ? tint : tint.opacity(0.12))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                    .strokeBorder(filled ? .clear : tint.opacity(0.22), lineWidth: 1)
             )
             .accessibilityHidden(true)
     }
@@ -287,8 +402,9 @@ struct Chip: View {
         .padding(.horizontal, 11)
         .padding(.vertical, 7)
         .foregroundStyle(selected ? Theme.onInverse : Theme.textPrimary)
-        .background(Capsule().fill(selected ? tint : Theme.fill))
-        .contentShape(Capsule())
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(selected ? tint : Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(selected ? .clear : Theme.stroke))
+        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -312,8 +428,8 @@ struct PrimaryButton: View {
             .foregroundStyle(foreground)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 15)
-            .background(Capsule().fill(tint))
-            .contentShape(Capsule())
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(tint))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .pressable()
     }
@@ -334,8 +450,9 @@ struct SecondaryButton: View {
             .foregroundStyle(Theme.textPrimary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 13)
-            .background(Capsule().fill(Theme.fill))
-            .contentShape(Capsule())
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.stroke))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .pressable()
     }
@@ -359,7 +476,7 @@ struct DashedEmptyState: View {
                     .foregroundStyle(Theme.textTertiary)
             }
             Text(text)
-                .font(.system(.body, design: .rounded).weight(.medium))
+                .font(.system(.body).weight(.medium))
                 .foregroundStyle(Theme.textPrimary)
                 .multilineTextAlignment(.center)
             if let actionTitle, let action {
@@ -368,7 +485,7 @@ struct DashedEmptyState: View {
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 16).padding(.vertical, 8)
                         .foregroundStyle(Theme.onInverse)
-                        .background(Capsule().fill(Theme.inverse))
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.inverse))
                 }
                 .pressable()
             }
@@ -376,9 +493,9 @@ struct DashedEmptyState: View {
         .padding()
         .frame(maxWidth: .infinity, minHeight: height)
         .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [5, 5]))
-                .foregroundStyle(Theme.textTertiary)
+            RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
+                .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                .foregroundStyle(Theme.strokeStrong)
         )
     }
 }
@@ -401,13 +518,13 @@ struct ToastView: View {
             if toast.undo != nil {
                 Button("Deshacer", action: onUndo)
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(Theme.positive)
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 13)
-        .background(Capsule().fill(Theme.inverse))
-        .shadow(color: .black.opacity(0.25), radius: 16, y: 6)
+        .padding(.vertical, 14)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.inverse))
+        .shadow(color: .black.opacity(0.22), radius: 24, y: 10)
         .padding(.horizontal, 20)
         .accessibilityElement(children: .combine)
     }

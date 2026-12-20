@@ -120,7 +120,7 @@ struct ActiveWorkoutView: View {
                 get: { store.activeSession?.name ?? "" },
                 set: { store.activeSession?.name = $0 }
             ))
-            .font(.system(size: 28, weight: .bold, design: .rounded))
+            .font(.system(size: 28, weight: .bold))
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 HStack(spacing: 16) {
                     Label(session.duration.clock, systemImage: "stopwatch").monospacedDigit()

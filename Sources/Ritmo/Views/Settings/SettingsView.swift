@@ -12,7 +12,7 @@ struct SettingsView: View {
                 Section {
                     HStack(spacing: 14) {
                         Text(store.data.userName.isEmpty ? "R" : String(store.data.userName.prefix(1)).uppercased())
-                            .font(.system(.title2, design: .rounded).weight(.bold))
+                            .font(.system(.title2).weight(.bold))
                             .foregroundStyle(Theme.onInverse)
                             .frame(width: 52, height: 52)
                             .background(Circle().fill(Theme.accent))

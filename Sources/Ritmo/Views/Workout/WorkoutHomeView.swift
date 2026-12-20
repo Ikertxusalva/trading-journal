@@ -35,7 +35,7 @@ struct WorkoutHomeView: View {
                 .padding(.bottom, 30)
             }
             .scrollIndicators(.hidden)
-            .background(Theme.background)
+            .background { ZStack(alignment: .top) { Theme.background; ConcentricBackground() }.ignoresSafeArea() }
             .sheet(item: $editingTemplate) { TemplateEditor(template: $0) }
             .sheet(isPresented: $creatingTemplate) { TemplateEditor(template: nil) }
             .sheet(isPresented: $showPlans) { StarterPlansSheet() }

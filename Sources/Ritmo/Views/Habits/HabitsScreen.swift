@@ -100,7 +100,7 @@ struct BigActionCard: View {
                     .font(.system(size: 26, weight: .light))
                     .frame(height: 30, alignment: .leading)
                 Text(title)
-                    .font(.system(size: 19, weight: .semibold, design: .rounded))
+                    .font(.system(size: 19, weight: .semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
@@ -141,7 +141,7 @@ struct ChallengeCard: View {
 
                 if active != nil {
                     Text("Activo")
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.accent)
                         .padding(.horizontal, 12).padding(.vertical, 5)
                         .background(Capsule().fill(Theme.accent.opacity(0.15)))
@@ -616,7 +616,7 @@ struct ChallengeSheet: View {
             ZStack {
                 ProgressRing(progress: c.progress, lineWidth: 12, color: Theme.accent)
                 VStack {
-                    Text("\(c.completedDays.count)").font(.system(size: 44, weight: .semibold, design: .rounded))
+                    Text("\(c.completedDays.count)").font(.system(size: 44, weight: .semibold))
                     Text("de \(length.days) días").font(.caption).foregroundStyle(Theme.textSecondary)
                 }
             }

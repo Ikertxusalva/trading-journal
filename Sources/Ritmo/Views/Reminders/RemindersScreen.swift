@@ -242,7 +242,7 @@ struct SortCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 if item.priority { Image(systemName: "flag.fill").font(.caption).foregroundStyle(Theme.reminder) }
-                Text(item.title).font(.system(.body, design: .rounded).weight(.semibold))
+                Text(item.title).font(.system(.body).weight(.semibold))
                 Spacer()
             }
             .contentShape(Rectangle())
@@ -363,7 +363,7 @@ struct ReminderEditor: View {
             Form {
                 Section {
                     TextField("¿Qué tienes que recordar?", text: $draft.title, axis: .vertical)
-                        .font(.system(.title3, design: .rounded).weight(.semibold))
+                        .font(.system(.title3).weight(.semibold))
                     TextField("Notas", text: $draft.notes, axis: .vertical)
                     Toggle(isOn: $draft.priority) { Label("Importante", systemImage: "flag") }
                 }

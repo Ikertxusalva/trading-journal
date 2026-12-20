@@ -35,7 +35,7 @@ struct SmartCaptureSheet: View {
                               tint: kind == .event ? Theme.calendar : Theme.reminder, size: 40)
                         .contentTransition(.symbolEffect(.replace))
                     TextField("¿Qué tienes en mente?", text: $text, axis: .vertical)
-                        .font(.system(.title3, design: .rounded).weight(.semibold))
+                        .font(.system(.title3).weight(.semibold))
                         .focused($focused)
                         .submitLabel(.done)
                         .onSubmit(save)

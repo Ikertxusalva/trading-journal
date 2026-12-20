@@ -47,7 +47,7 @@ struct CalendarScreen: View {
                 .padding(.top, 8)
             }
             .scrollIndicators(.hidden)
-            .background(Theme.background)
+            .background { ZStack(alignment: .top) { Theme.background; ConcentricBackground() }.ignoresSafeArea() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -122,7 +122,7 @@ struct CalendarScreen: View {
             Button { withAnimation { shift(-1) } } label: { Image(systemName: "chevron.left") }
             Button { withAnimation { shift(1) } } label: { Image(systemName: "chevron.right") }
             Text(title)
-                .font(.system(size: 19, weight: .semibold, design: .rounded))
+                .font(.system(size: 19, weight: .semibold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
             Spacer()
@@ -169,7 +169,7 @@ struct CalendarScreen: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(day.formatted("d"))
-                            .font(.system(size: 28, weight: .semibold, design: .rounded))
+                            .font(.system(size: 28, weight: .semibold))
                         Text(day.formatted("EEE").sentenceCased)
                             .foregroundStyle(Theme.textSecondary)
                         if day.isSameDay(Date()) {
@@ -282,7 +282,7 @@ struct MonthGrid: View {
         } label: {
             VStack(spacing: 4) {
                 Text(day.formatted("d"))
-                    .font(.system(size: 15, weight: isToday ? .bold : .medium, design: .rounded))
+                    .font(.system(size: 15, weight: isToday ? .bold : .medium))
                 HStack(spacing: 2) {
                     ForEach(Array(items.prefix(3).enumerated()), id: \.offset) { _, item in
                         Circle().fill(isSel ? Theme.onInverse : Theme.color(item.colorIndex)).frame(width: 4, height: 4)

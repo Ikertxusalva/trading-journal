@@ -335,7 +335,7 @@ extension Calendar {
     }
 }
 
-extension String {
+extension StringProtocol {
     /// "diciembre de 2026" → "Diciembre de 2026" (a diferencia de .capitalized)
     var sentenceCased: String { prefix(1).uppercased() + dropFirst() }
 }

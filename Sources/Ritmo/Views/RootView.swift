@@ -118,18 +118,20 @@ struct FloatingTabBar: View {
                             .symbolEffect(.bounce, value: selected)
                             .frame(height: 24)
                         Text(item.title)
-                            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                            .font(.system(size: 10, weight: .medium, design: .monospaced))
                     }
                     .foregroundStyle(selected ? Theme.textPrimary : Theme.textSecondary)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 9)
                     .background {
                         if selected {
-                            Capsule().fill(Theme.fillStrong)
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(Theme.card)
+                                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.stroke))
                                 .matchedGeometryEffect(id: "pill", in: ns)
                         }
                     }
-                    .contentShape(Capsule())
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(item.title)
@@ -150,8 +152,8 @@ struct FloatingTabBar: View {
                     .font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(Theme.onInverse)
                     .frame(width: 52, height: 52)
-                    .background(Circle().fill(Theme.inverse))
-                    .contentShape(Circle())
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.inverse))
+                    .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             } primaryAction: {
                 quickAdd = .capture
             }
@@ -161,10 +163,11 @@ struct FloatingTabBar: View {
         }
         .padding(6)
         .background(
-            Capsule()
-                .fill(.regularMaterial)
-                .overlay(Capsule().strokeBorder(Theme.stroke))
-                .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(.ultraThinMaterial)
+                .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.background.opacity(0.6)))
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.stroke))
+                .shadow(color: .black.opacity(0.12), radius: 24, y: 10)
         )
         .padding(.horizontal, 14)
     }

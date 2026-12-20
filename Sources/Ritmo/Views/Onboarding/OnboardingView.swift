@@ -53,7 +53,7 @@ struct OnboardingView: View {
         VStack(alignment: .leading, spacing: 22) {
             Spacer()
             Text("ritmo")
-                .font(.system(size: 54, weight: .bold, design: .rounded))
+                .font(.system(size: 54, weight: .bold))
             Text("Tu agenda, tus recordatorios, tus entrenos y tus hábitos.\nEn un solo sitio, a tu ritmo.")
                 .font(.title3)
                 .foregroundStyle(Theme.textSecondary)
@@ -85,7 +85,7 @@ struct OnboardingView: View {
             Text("¿Cómo te llamas?")
                 .font(Theme.Font.largeTitle)
             TextField("Tu nombre", text: $name)
-                .font(.system(.title2, design: .rounded).weight(.semibold))
+                .font(.system(.title2).weight(.semibold))
                 .textInputAutocapitalization(.words)
                 .padding(18)
                 .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.fill))

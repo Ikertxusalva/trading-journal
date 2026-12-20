@@ -37,7 +37,7 @@ struct HomeView: View {
             .animation(.snappy, value: selectedDate)
         }
         .scrollIndicators(.hidden)
-        .background(Theme.background)
+        .background { ZStack(alignment: .top) { Theme.background; ConcentricBackground() }.ignoresSafeArea() }
         .refreshable { store.rollOverReminders() }
         .onAppear { intention = store.day(selectedDate).intention }
         .onChange(of: selectedDate) { _, d in intention = store.day(d).intention }
@@ -84,7 +84,7 @@ struct HomeView: View {
             .accessibilityLabel("Temporizador de foco")
             Button { showSettings = true } label: {
                 Text(store.data.userName.isEmpty ? "R" : String(store.data.userName.prefix(1)).uppercased())
-                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                    .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(Theme.onInverse)
                     .frame(width: 40, height: 40)
                     .background(Circle().fill(Theme.accent))
@@ -120,31 +120,27 @@ struct HomeView: View {
 
     private func progressCard(_ s: AppStore.DaySummary) -> some View {
         VStack(spacing: 16) {
-            HStack(spacing: 16) {
-                ZStack {
-                    ProgressRing(progress: s.progress, lineWidth: 10, color: Theme.inverse)
-                    VStack(spacing: 0) {
-                        Text("\(Int(s.progress * 100))%")
-                            .font(.system(size: 24, weight: .semibold, design: .rounded))
-                            .contentTransition(.numericText())
-                        Text("hecho")
-                            .font(.caption2)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    MonoLabel(text: isToday ? "Progreso de hoy" : selectedDate.formatted("EEEEd"))
+                    Spacer()
+                    HStack(spacing: 6) {
+                        StatusDot(color: s.remaining == 0 ? Theme.positive : Theme.warning)
+                        Text(s.remaining == 0 ? "Al día" : "\(s.remaining) pendientes")
+                            .font(Theme.Font.mono)
                             .foregroundStyle(Theme.textSecondary)
                     }
                 }
-                .frame(width: 92, height: 92)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(isToday ? "Hoy, hasta ahora" : selectedDate.formatted("EEEEd").sentenceCased)
-                        .font(Theme.Font.headline)
-                    Text(s.remaining == 0
-                         ? (s.progress > 0 ? "Todo hecho. Buen trabajo. ✨" : "Nada pendiente.")
-                         : "\(s.remaining) \(s.remaining == 1 ? "cosa pendiente" : "cosas pendientes"). Una a una.")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                Spacer(minLength: 0)
+                BigNumber(value: s.progress * 100, decimals: 0, suffix: "%", size: 44)
+                Text(s.remaining == 0
+                     ? (s.progress > 0 ? "Todo hecho. Buen trabajo." : "Nada pendiente.")
+                     : "Una cosa a la vez. Vas por buen camino.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
+                SegmentedBar(progress: s.progress, segments: 8, tint: Theme.positive)
+                    .padding(.top, 2)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             HStack(spacing: 10) {
                 MetricPill(value: "\(s.habitsDone)/\(s.habitsTotal)", label: "hábitos", icon: "checkmark.seal.fill", tint: Theme.habit) {
@@ -247,7 +243,7 @@ struct HomeView: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Theme.textSecondary)
             TextField("Una frase para guiar tu día…", text: $intention, axis: .vertical)
-                .font(.system(.title3, design: .rounded).weight(.medium))
+                .font(.system(.title3).weight(.medium))
                 .foregroundStyle(Theme.textPrimary)
                 .onChange(of: intention) { _, value in
                     store.updateDay(selectedDate) { $0.intention = value }
@@ -293,7 +289,7 @@ struct DateHeaderCard: View {
                                 .font(.system(size: 11, weight: .medium))
                                 .opacity(0.7)
                             Text(day.formatted("d"))
-                                .font(.system(size: 17, weight: .semibold, design: .rounded))
+                                .font(.system(size: 17, weight: .semibold))
                             Circle()
                                 .fill(store.hasActivity(on: day) ? (isSel ? Theme.inverse : Theme.onInverse) : Color.clear)
                                 .frame(width: 4, height: 4)
@@ -349,7 +345,7 @@ struct NextUpCard: View {
                 Spacer()
                 VStack(spacing: 0) {
                     Text(minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(max(0, minutes)) min")
-                        .font(.system(.headline, design: .rounded).monospacedDigit())
+                        .font(.system(.headline).monospacedDigit())
                         .contentTransition(.numericText())
                     Text("faltan").font(.caption2).foregroundStyle(Theme.textSecondary)
                 }
@@ -372,21 +368,25 @@ struct MetricPill: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(tint)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 5) {
+                    Image(systemName: icon)
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(tint)
+                    MonoLabel(text: label)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
                 Text(value)
-                    .font(.system(.title3, design: .rounded).weight(.semibold).monospacedDigit())
+                    .font(.system(.title3).weight(.semibold).monospacedDigit())
+                    .tracking(-0.5)
                     .contentTransition(.numericText())
-                Text(label)
-                    .font(.caption2)
-                    .foregroundStyle(Theme.textSecondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
             .foregroundStyle(Theme.textPrimary)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.fill))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.cardHighlight))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.stroke))
         }
         .pressable()
         .accessibilityElement(children: .combine)
@@ -557,7 +557,7 @@ struct HabitRow: View {
             .frame(width: 44, height: 44)
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(habit.name).font(.system(.body, design: .rounded).weight(.semibold))
+                Text(habit.name).font(.system(.body).weight(.semibold))
                 HStack(spacing: 8) {
                     if habit.kind != .check {
                         Text("\(value)/\(habit.target)\(habit.kind == .minutes ? " min" : "")")
@@ -625,7 +625,7 @@ struct FocusTimerView: View {
                         ProgressRing(progress: endDate == nil ? 1 : remaining / Double(length * 60), lineWidth: 14, color: Theme.habit)
                         VStack(spacing: 4) {
                             Text(remaining.clock)
-                                .font(.system(size: 56, weight: .light, design: .rounded))
+                                .font(.system(size: 56, weight: .light))
                                 .monospacedDigit()
                                 .contentTransition(.numericText(countsDown: true))
                             Text(endDate == nil ? "listo para empezar" : "concentrado")
