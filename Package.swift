@@ -21,5 +21,11 @@ let package = Package(
             name: "Ritmo",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
+        // Capturas de pantalla para revisar el diseño (no forman parte de la app).
+        .testTarget(
+            name: "RitmoTests",
+            dependencies: ["Ritmo"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
     ]
 )
