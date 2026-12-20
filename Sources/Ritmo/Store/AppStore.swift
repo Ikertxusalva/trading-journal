@@ -1,7 +1,27 @@
 import Foundation
 import SwiftUI
 
+enum Appearance: Int, Codable, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: Int { rawValue }
+    var title: String {
+        switch self {
+        case .system: "Sistema"
+        case .light: "Claro"
+        case .dark: "Oscuro"
+        }
+    }
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
+}
+
 /// Todo el estado de la app, persistido como JSON en el directorio de documentos.
+/// La decodificación tolera campos ausentes para migrar datos de versiones anteriores.
 struct AppData: Codable {
     var userName = ""
     var events: [CalendarEvent] = []
@@ -17,6 +37,52 @@ struct AppData: Codable {
     var waterGoal = 8
     var focusGoal = 60
     var seeded = false
+    // v2
+    var appearance: Appearance = .system
+    var onboarded = false
+    var weightIncrement = 2.5
+    var hapticsEnabled = true
+
+    init() {}
+
+    enum CodingKeys: String, CodingKey {
+        case userName, events, reminders, habits, routines, challenges, templates, sessions, bodyWeights
+        case customExercises, days, waterGoal, focusGoal, seeded, appearance, onboarded, weightIncrement, hapticsEnabled
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func v<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T {
+            (try? c.decodeIfPresent(T.self, forKey: key)) ?? fallback
+        }
+        userName = v(.userName, "")
+        events = v(.events, [])
+        reminders = v(.reminders, [])
+        habits = v(.habits, [])
+        routines = v(.routines, [])
+        challenges = v(.challenges, [])
+        templates = v(.templates, [])
+        sessions = v(.sessions, [])
+        bodyWeights = v(.bodyWeights, [])
+        customExercises = v(.customExercises, [])
+        days = v(.days, [:])
+        waterGoal = v(.waterGoal, 8)
+        focusGoal = v(.focusGoal, 60)
+        seeded = v(.seeded, false)
+        appearance = v(.appearance, .system)
+        // Quien ya usaba la v1 no necesita ver el onboarding.
+        onboarded = v(.onboarded, seeded)
+        weightIncrement = v(.weightIncrement, 2.5)
+        hapticsEnabled = v(.hapticsEnabled, true)
+    }
+}
+
+/// Mensaje temporal con opción de deshacer.
+struct Toast: Identifiable {
+    let id = UUID()
+    var message: String
+    var icon: String = "checkmark.circle.fill"
+    var undo: (() -> Void)? = nil
 }
 
 @MainActor
@@ -28,6 +94,9 @@ final class AppStore: ObservableObject {
     @Published var activeSession: WorkoutSession? {
         didSet { saveActiveSession() }
     }
+
+    @Published var toast: Toast?
+    private var toastTask: Task<Void, Never>?
 
     private let fileURL: URL
     private let activeURL: URL
@@ -71,6 +140,101 @@ final class AppStore: ObservableObject {
         } else {
             try? FileManager.default.removeItem(at: activeURL)
         }
+    }
+
+    // MARK: Toast / deshacer
+
+    func show(_ message: String, icon: String = "checkmark.circle.fill", undo: (() -> Void)? = nil) {
+        toast = Toast(message: message, icon: icon, undo: undo)
+        toastTask?.cancel()
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            guard !Task.isCancelled else { return }
+            self?.toast = nil
+        }
+    }
+
+    func performUndo() {
+        toast?.undo?()
+        toast = nil
+    }
+
+    /// Ejecuta un cambio y ofrece deshacerlo restaurando el estado anterior.
+    func undoable(_ message: String, icon: String = "trash", _ change: () -> Void) {
+        let snapshot = data
+        change()
+        show(message, icon: icon) { [weak self] in
+            self?.data = snapshot
+            self?.rescheduleAllNotifications()
+        }
+    }
+
+    func rescheduleAllNotifications() {
+        data.events.forEach(NotificationService.schedule(event:))
+        data.reminders.forEach(NotificationService.schedule(reminder:))
+        data.habits.forEach(NotificationService.schedule(habit:))
+        data.routines.forEach(NotificationService.schedule(routine:))
+    }
+
+    // MARK: Captura inteligente
+
+    /// Crea un evento o recordatorio a partir de una frase ya interpretada.
+    @discardableResult
+    func capture(_ parsed: SmartParse, as kind: SmartParse.Kind) -> String {
+        switch kind {
+        case .event:
+            let start = parsed.date ?? Calendar.app.date(bySettingHour: min(22, Calendar.app.component(.hour, from: Date()) + 1),
+                                                         minute: 0, second: 0, of: Date())!
+            var ev = CalendarEvent(title: parsed.title, start: start,
+                                   end: start.addingTimeInterval(TimeInterval(parsed.durationMinutes * 60)))
+            ev.allDay = !parsed.hasTime
+            if ev.allDay { ev.end = start.adding(days: 1); ev.alertMinutes = nil }
+            upsert(ev)
+            return "Evento creado · \(parsed.summary.isEmpty ? "hoy" : parsed.summary)"
+        case .reminder:
+            var r = ReminderItem(title: parsed.title)
+            r.priority = parsed.priority
+            if let date = parsed.date {
+                r.dueDate = date
+                r.hasAlarm = parsed.hasTime
+                if date.isSameDay(Date()) { r.bucket = .today }
+                else if date.isSameDay(Date().adding(days: 1)) && !parsed.hasTime { r.bucket = .tomorrow }
+                else { r.bucket = .scheduled }
+            }
+            upsert(r)
+            return r.dueDate == nil ? "Guardado en la bandeja" : "Recordatorio · \(parsed.summary)"
+        }
+    }
+
+    // MARK: Siguiente cosa del día
+
+    /// Próximo elemento con hora (evento, rutina o recordatorio con alarma) en las próximas 24 h.
+    func nextUp(now: Date = Date()) -> AgendaItem? {
+        let candidates = agenda(on: now) + agenda(on: now.adding(days: 1))
+        return candidates
+            .filter { !$0.done && ($0.time ?? .distantPast) > now && ($0.time ?? .distantPast) < now.addingTimeInterval(86_400) }
+            .min { ($0.time ?? .distantFuture) < ($1.time ?? .distantFuture) }
+    }
+
+    // MARK: Exportar
+
+    func exportURL() -> URL? {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        enc.dateEncodingStrategy = .iso8601
+        guard let raw = try? enc.encode(data) else { return nil }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("ritmo-copia-\(DayKey.of(Date())).json")
+        try? raw.write(to: url, options: .atomic)
+        return url
+    }
+
+    func resetAll() {
+        let appearance = data.appearance
+        data = AppData()
+        data.appearance = appearance
+        data.onboarded = true
+        data.seeded = true
+        activeSession = nil
     }
 
     private func seed() {
@@ -132,7 +296,9 @@ final class AppStore: ObservableObject {
     }
 
     func delete(_ event: CalendarEvent) {
-        data.events.removeAll { $0.id == event.id }
+        undoable("Evento eliminado") {
+            data.events.removeAll { $0.id == event.id }
+        }
         NotificationService.cancel(id: event.id)
     }
 
@@ -218,8 +384,20 @@ final class AppStore: ObservableObject {
     }
 
     func delete(_ reminder: ReminderItem) {
-        data.reminders.removeAll { $0.id == reminder.id }
+        undoable("Recordatorio eliminado") {
+            data.reminders.removeAll { $0.id == reminder.id }
+        }
         NotificationService.cancel(id: reminder.id)
+    }
+
+    /// Aplaza al día siguiente conservando la hora.
+    func postpone(_ reminder: ReminderItem) {
+        var r = reminder
+        let base = max(r.dueDate ?? Date(), Date())
+        r.dueDate = r.hasAlarm ? base.adding(days: 1) : Date().adding(days: 1).startOfDay
+        r.bucket = r.hasAlarm ? .scheduled : .tomorrow
+        upsert(r)
+        show("Aplazado a mañana", icon: "arrow.uturn.forward.circle.fill")
     }
 
     /// Mueve "Mañana" a "Hoy" cuando cambia el día.
@@ -278,7 +456,9 @@ final class AppStore: ObservableObject {
     }
 
     func delete(_ habit: Habit) {
-        data.habits.removeAll { $0.id == habit.id }
+        undoable("Hábito eliminado") {
+            data.habits.removeAll { $0.id == habit.id }
+        }
         NotificationService.cancel(id: habit.id)
     }
 
@@ -308,7 +488,9 @@ final class AppStore: ObservableObject {
     }
 
     func delete(_ routine: DailyRoutine) {
-        data.routines.removeAll { $0.id == routine.id }
+        undoable("Rutina eliminada") {
+            data.routines.removeAll { $0.id == routine.id }
+        }
         NotificationService.cancel(id: routine.id)
     }
 
@@ -354,7 +536,9 @@ final class AppStore: ObservableObject {
     }
 
     func delete(_ template: WorkoutTemplate) {
-        data.templates.removeAll { $0.id == template.id }
+        undoable("Rutina de entreno eliminada") {
+            data.templates.removeAll { $0.id == template.id }
+        }
     }
 
     func install(_ plan: StarterPlan) {
@@ -382,8 +566,9 @@ final class AppStore: ObservableObject {
             let previous = lastLog(for: planned.exerciseID)?.sets.filter(\.done)
             let sets = (0..<planned.sets).map { idx -> SetLog in
                 let prev = previous.flatMap { $0.indices.contains(idx) ? $0[idx] : $0.last }
+                let suggested = overloadSuggestion(for: planned.exerciseID, targetReps: planned.reps)
                 return SetLog(reps: planned.reps,
-                              weight: prev?.weight ?? planned.weight,
+                              weight: suggested ?? prev?.weight ?? planned.weight,
                               seconds: planned.seconds)
             }
             return ExerciseLog(exerciseID: planned.exerciseID, sets: sets, restSeconds: planned.restSeconds)
@@ -401,7 +586,10 @@ final class AppStore: ObservableObject {
             l.sets = l.sets.filter(\.done)
             return l.sets.isEmpty ? nil : l
         }
-        if !s.exercises.isEmpty { data.sessions.append(s) }
+        if !s.exercises.isEmpty {
+            data.sessions.append(s)
+            show("Entreno guardado · \(s.completedSets) series · \(Int(s.volume)) kg", icon: "trophy.fill")
+        }
         activeSession = nil
     }
 
@@ -410,7 +598,40 @@ final class AppStore: ObservableObject {
     }
 
     func delete(_ session: WorkoutSession) {
-        data.sessions.removeAll { $0.id == session.id }
+        undoable("Entreno eliminado") {
+            data.sessions.removeAll { $0.id == session.id }
+        }
+    }
+
+    /// Repite la última sesión registrada como plantilla improvisada.
+    func repeatLastWorkout() {
+        guard activeSession == nil, let last = data.sessions.max(by: { $0.start < $1.start }) else { return }
+        let logs = last.exercises.map { log in
+            ExerciseLog(exerciseID: log.exerciseID,
+                        sets: log.sets.map { SetLog(reps: $0.reps, weight: $0.weight, seconds: $0.seconds, isWarmup: $0.isWarmup) },
+                        restSeconds: log.restSeconds)
+        }
+        activeSession = WorkoutSession(templateID: last.templateID, name: last.name, start: Date(), exercises: logs)
+    }
+
+    /// Sugerencia de progresión: si en la última sesión se completaron todas las series
+    /// de trabajo con las repeticiones objetivo, toca subir el peso.
+    func overloadSuggestion(for exerciseID: String, targetReps: Int) -> Double? {
+        guard let log = lastLog(for: exerciseID) else { return nil }
+        let work = log.sets.filter { !$0.isWarmup && $0.done }
+        guard !work.isEmpty, let top = work.map(\.weight).max(), top > 0,
+              work.allSatisfy({ $0.reps >= targetReps }) else { return nil }
+        return top + data.weightIncrement
+    }
+
+    /// Volumen total (kg) por semana, últimas `weeks` semanas.
+    func weeklyVolume(weeks: Int = 8) -> [(week: Date, volume: Double)] {
+        let start = Date().startOfWeek
+        return (0..<weeks).reversed().map { i in
+            let w = start.adding(days: -7 * i)
+            let v = data.sessions.filter { $0.start >= w && $0.start < w.adding(days: 7) }.reduce(0) { $0 + $1.volume }
+            return (w, v)
+        }
     }
 
     /// Mejor marca (1RM estimado, fórmula de Epley) por ejercicio.

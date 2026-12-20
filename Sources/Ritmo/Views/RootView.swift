@@ -18,20 +18,28 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .home: "circle.circle"
         case .calendar: "calendar"
         case .workout: "dumbbell"
-        case .routines: "square.grid.3x3"
+        case .routines: "square.grid.2x2"
+        }
+    }
+
+    var selectedIcon: String {
+        switch self {
+        case .home: "circle.circle.fill"
+        case .calendar: "calendar"
+        case .workout: "dumbbell.fill"
+        case .routines: "square.grid.2x2.fill"
         }
     }
 }
 
 enum QuickAdd: String, Identifiable {
-    case event, reminder, habit, routine
+    case capture, event, reminder, habit, routine
     var id: String { rawValue }
 }
 
 struct RootView: View {
     @EnvironmentObject var store: AppStore
     @State private var tab: AppTab = .home
-    @State private var showQuickAdd = false
     @State private var quickAdd: QuickAdd?
     @State private var showActiveWorkout = false
 
@@ -41,38 +49,36 @@ struct RootView: View {
 
             Group {
                 switch tab {
-                case .home: HomeView(tab: $tab)
+                case .home: HomeView(tab: $tab, quickAdd: $quickAdd)
                 case .calendar: CalendarScreen()
                 case .workout: WorkoutHomeView()
                 case .routines: HabitsScreen()
                 }
             }
-            .safeAreaInset(edge: .bottom) { Color.clear.frame(height: store.activeSession == nil ? 90 : 150) }
+            .safeAreaInset(edge: .bottom) { Color.clear.frame(height: store.activeSession == nil ? 84 : 146) }
+            .transition(.opacity)
 
             VStack(spacing: 10) {
+                if let toast = store.toast {
+                    ToastView(toast: toast) { store.performUndo() }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .id(toast.id)
+                }
                 if store.activeSession != nil {
                     ActiveWorkoutBanner { showActiveWorkout = true }
-                        .padding(.horizontal, 20)
+                        .padding(.horizontal, 16)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-                FloatingTabBar(tab: $tab) { showQuickAdd = true }
+                FloatingTabBar(tab: $tab, quickAdd: $quickAdd)
             }
-            .padding(.bottom, 4)
+            .padding(.bottom, 2)
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.activeSession != nil)
-        .confirmationDialog("Añadir", isPresented: $showQuickAdd, titleVisibility: .hidden) {
-            Button("Evento") { quickAdd = .event }
-            Button("Recordatorio") { quickAdd = .reminder }
-            Button("Hábito") { quickAdd = .habit }
-            Button("Rutina") { quickAdd = .routine }
-            Button(store.activeSession == nil ? "Empezar entreno libre" : "Volver al entreno") {
-                if store.activeSession == nil { store.startWorkout(from: nil) }
-                showActiveWorkout = true
-            }
-            Button("Cancelar", role: .cancel) {}
-        }
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.toast?.id)
+        .sensoryFeedback(.selection, trigger: tab)
         .sheet(item: $quickAdd) { kind in
             switch kind {
+            case .capture: SmartCaptureSheet()
             case .event: EventEditor(event: nil, defaultDate: Date())
             case .reminder: ReminderEditor(reminder: nil)
             case .habit: HabitEditor(habit: nil)
@@ -82,62 +88,85 @@ struct RootView: View {
         .fullScreenCover(isPresented: $showActiveWorkout) {
             ActiveWorkoutView()
         }
+        .fullScreenCover(isPresented: Binding(
+            get: { !store.data.onboarded },
+            set: { if !$0 { store.data.onboarded = true } }
+        )) {
+            OnboardingView()
+        }
     }
 }
 
+/// Barra de pestañas flotante tipo cápsula con un botón "+" que abre la captura rápida.
+/// Mantén pulsado el "+" para elegir qué crear.
 struct FloatingTabBar: View {
+    @EnvironmentObject var store: AppStore
     @Binding var tab: AppTab
-    var onAdd: () -> Void
+    @Binding var quickAdd: QuickAdd?
     @Namespace private var ns
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
             ForEach(AppTab.allCases) { item in
+                let selected = tab == item
                 Button {
                     withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { tab = item }
                 } label: {
-                    VStack(spacing: 4) {
-                        ZStack {
-                            if tab == item {
-                                Circle().fill(.white).frame(width: 34, height: 34)
-                            }
-                            Image(systemName: item.icon)
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(tab == item ? .black : .white)
-                        }
-                        .frame(height: 34)
+                    VStack(spacing: 3) {
+                        Image(systemName: selected ? item.selectedIcon : item.icon)
+                            .font(.system(size: 17, weight: .semibold))
+                            .symbolEffect(.bounce, value: selected)
+                            .frame(height: 24)
                         Text(item.title)
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white)
+                            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                     }
+                    .foregroundStyle(selected ? Theme.textPrimary : Theme.textSecondary)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 9)
                     .background {
-                        if tab == item {
-                            Capsule().fill(Color.white.opacity(0.12))
+                        if selected {
+                            Capsule().fill(Theme.fillStrong)
                                 .matchedGeometryEffect(id: "pill", in: ns)
                         }
                     }
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(item.title)
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
 
-            Button(action: onAdd) {
+            Menu {
+                Button { quickAdd = .event } label: { Label("Evento", systemImage: "calendar.badge.plus") }
+                Button { quickAdd = .reminder } label: { Label("Recordatorio", systemImage: "bell") }
+                Button { quickAdd = .habit } label: { Label("Hábito", systemImage: "checkmark.seal") }
+                Button { quickAdd = .routine } label: { Label("Rutina", systemImage: "repeat") }
+                Button {
+                    if store.activeSession == nil { store.startWorkout(from: nil) }
+                    tab = .workout
+                } label: { Label("Entreno libre", systemImage: "figure.strengthtraining.traditional") }
+            } label: {
                 Image(systemName: "plus")
-                    .font(.system(size: 24, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: 58, height: 58)
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(Theme.onInverse)
+                    .frame(width: 52, height: 52)
+                    .background(Circle().fill(Theme.inverse))
+                    .contentShape(Circle())
+            } primaryAction: {
+                quickAdd = .capture
             }
-            .buttonStyle(.plain)
+            .accessibilityLabel("Añadir")
+            .accessibilityHint("Toca para escribir rápido. Mantén pulsado para elegir qué crear.")
+            .padding(.leading, 4)
         }
         .padding(6)
         .background(
             Capsule()
-                .fill(.ultraThinMaterial)
-                .overlay(Capsule().fill(Color.black.opacity(0.55)))
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.12)))
+                .fill(.regularMaterial)
+                .overlay(Capsule().strokeBorder(Theme.stroke))
+                .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
         )
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 14)
     }
 }
 
@@ -148,26 +177,32 @@ struct ActiveWorkoutBanner: View {
     var body: some View {
         Button(action: onTap) {
             TimelineView(.periodic(from: .now, by: 1)) { _ in
-                HStack {
-                    Image(systemName: "figure.strengthtraining.traditional")
-                        .foregroundStyle(.black)
-                        .frame(width: 34, height: 34)
-                        .background(Circle().fill(Theme.workout))
+                HStack(spacing: 12) {
+                    IconBadge(systemName: "figure.strengthtraining.traditional", tint: Theme.workout, size: 36, filled: true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(store.activeSession?.name ?? "")
                             .font(.subheadline.weight(.semibold))
-                        Text("En curso · \((store.activeSession?.duration ?? 0).clock)")
+                        Text("En curso · \((store.activeSession?.duration ?? 0).clock) · \(store.activeSession?.completedSets ?? 0) series")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(Theme.textSecondary)
                     }
                     Spacer()
-                    Image(systemName: "chevron.up")
-                        .foregroundStyle(Theme.textSecondary)
+                    Text("Abrir")
+                        .font(.caption.weight(.bold))
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .foregroundStyle(Theme.onInverse)
+                        .background(Capsule().fill(Theme.workout))
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.textPrimary)
             }
-            .card(padding: 12, radius: 20)
+            .padding(10)
+            .background(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(.regularMaterial)
+                    .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Theme.stroke))
+            )
         }
         .pressable()
+        .accessibilityLabel("Entreno en curso. Abrir.")
     }
 }

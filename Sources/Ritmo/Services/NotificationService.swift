@@ -1,10 +1,24 @@
 import Foundation
+import UIKit
 import UserNotifications
 
 /// Notificaciones locales para eventos, recordatorios, hábitos, rutinas y descansos entre series.
 enum NotificationService {
     static func requestAuthorization() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+    }
+
+    /// Pide permiso solo cuando hace falta (al crear el primer aviso), no al abrir la app.
+    static func requestAuthorizationIfNeeded() {
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            if settings.authorizationStatus == .notDetermined { requestAuthorization() }
+        }
+    }
+
+    static func openSettings() {
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+            DispatchQueue.main.async { UIApplication.shared.open(url) }
+        }
     }
 
     static func cancel(id: UUID) {
@@ -31,6 +45,7 @@ enum NotificationService {
     static func schedule(event: CalendarEvent) {
         cancel(id: event.id)
         guard let minutes = event.alertMinutes, !event.allDay else { return }
+        requestAuthorizationIfNeeded()
         let fire = event.start.addingTimeInterval(TimeInterval(-minutes * 60))
         guard fire > Date() else { return }
         let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
@@ -42,6 +57,7 @@ enum NotificationService {
     static func schedule(reminder: ReminderItem) {
         cancel(id: reminder.id)
         guard reminder.hasAlarm, !reminder.isDone, let due = reminder.dueDate, due > Date() else { return }
+        requestAuthorizationIfNeeded()
         let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: due)
         add(id: reminder.id.uuidString, title: "Recordatorio", body: reminder.title,
             trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false))
@@ -50,6 +66,7 @@ enum NotificationService {
     static func schedule(habit: Habit) {
         cancel(id: habit.id)
         guard let time = habit.reminderTime else { return }
+        requestAuthorizationIfNeeded()
         let hm = Calendar.current.dateComponents([.hour, .minute], from: time)
         for weekday in habit.weekdays {
             var comps = hm
@@ -62,6 +79,7 @@ enum NotificationService {
     static func schedule(routine: DailyRoutine) {
         cancel(id: routine.id)
         guard routine.isActive, routine.notify else { return }
+        requestAuthorizationIfNeeded()
         let hm = Calendar.current.dateComponents([.hour, .minute], from: routine.time)
         for weekday in routine.weekdays {
             var comps = hm

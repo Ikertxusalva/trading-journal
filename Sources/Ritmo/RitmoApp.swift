@@ -14,12 +14,9 @@ struct RitmoApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(store)
-                .preferredColorScheme(.dark)
-                .tint(.white)
-                .onAppear {
-                    NotificationService.requestAuthorization()
-                    store.rollOverReminders()
-                }
+                .preferredColorScheme(store.data.appearance.colorScheme)
+                .tint(Theme.inverse)
+                .onAppear { store.rollOverReminders() }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { store.saveNow() }
