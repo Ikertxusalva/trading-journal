@@ -13,6 +13,7 @@ struct WorkoutHomeView: View {
     @State private var showActive = false
     @State private var showWeight = false
     @State private var openSession: WorkoutSession?
+    @State private var showReport = false
 
     private var todays: [WorkoutTemplate] {
         store.data.templates.filter { $0.weekdays.contains(Date().weekday) }
@@ -21,10 +22,19 @@ struct WorkoutHomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    header
-                    statsRow
-                    todayCard
+                VStack(alignment: .leading, spacing: 16) {
+                    WorkoutHero(onLibrary: { showLibrary = true },
+                                onWeight: { showWeight = true },
+                                onReport: { showReport = true })
+                    NextWorkoutCard(onStart: { t in
+                        if store.activeSession == nil { store.startWorkout(from: t) }
+                        showActive = true
+                    }, onRepeat: {
+                        store.repeatLastWorkout()
+                        showActive = true
+                    })
+                    WeekSummaryCard { showReport = true }
+                        .padding(.bottom, 8)
                     templatesSection
                     ActivityHeatmap()
                     progressSection
@@ -35,7 +45,7 @@ struct WorkoutHomeView: View {
                 .padding(.bottom, 30)
             }
             .scrollIndicators(.hidden)
-            .background { ZStack(alignment: .top) { Theme.background; ConcentricBackground() }.ignoresSafeArea() }
+            .background(Theme.background.ignoresSafeArea())
             .sheet(item: $editingTemplate) { TemplateEditor(template: $0) }
             .sheet(isPresented: $creatingTemplate) { TemplateEditor(template: nil) }
             .sheet(isPresented: $showPlans) { StarterPlansSheet() }
@@ -43,6 +53,7 @@ struct WorkoutHomeView: View {
             .sheet(item: $openSession) { SessionDetailView(session: $0) }
             .navigationDestination(isPresented: $showLibrary) { ExerciseLibraryView() }
             .fullScreenCover(isPresented: $showActive) { ActiveWorkoutView() }
+            .sheet(isPresented: $showReport) { WeekReportView() }
         }
     }
 

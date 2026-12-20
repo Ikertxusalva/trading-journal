@@ -48,6 +48,11 @@ struct AppData: Codable {
     var detoxSessions: [DetoxSession] = []
     var dailyLimitMinutes = 180
     var screenTimeLinked = false
+    // v3: Salud
+    var health: HealthSnapshot? = nil
+    var healthLinked = false
+    var stepGoal = 8000
+    var weeklyWorkoutGoal = 4
 
     init() {}
 
@@ -55,6 +60,7 @@ struct AppData: Codable {
         case userName, events, reminders, habits, routines, challenges, templates, sessions, bodyWeights
         case customExercises, days, waterGoal, focusGoal, seeded, appearance, onboarded, weightIncrement, hapticsEnabled
         case usage, appCategories, detoxSessions, dailyLimitMinutes, screenTimeLinked
+        case health, healthLinked, stepGoal, weeklyWorkoutGoal
     }
 
     init(from decoder: Decoder) throws {
@@ -86,6 +92,10 @@ struct AppData: Codable {
         detoxSessions = v(.detoxSessions, [])
         dailyLimitMinutes = v(.dailyLimitMinutes, 180)
         screenTimeLinked = v(.screenTimeLinked, false)
+        health = v(.health, nil)
+        healthLinked = v(.healthLinked, false)
+        stepGoal = v(.stepGoal, 8000)
+        weeklyWorkoutGoal = v(.weeklyWorkoutGoal, 4)
     }
 }
 

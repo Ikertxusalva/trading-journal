@@ -4,16 +4,57 @@ import UIKit
 /// Entreno en curso: registro de series, temporizador de descanso y detección de marcas.
 struct ActiveWorkoutView: View {
     @EnvironmentObject var store: AppStore
-    @Environment(\.dismiss) private var dismiss
-    @State private var showPicker = false
-    @State private var restEnd: Date?
-    @State private var restTotal: Int = 90
-    @State private var confirmFinish = false
-    @State private var confirmDiscard = false
-    @State private var prMessage: String?
-    @State private var setsDone = 0
+    @Environment(\.dismiss) var dismiss
+    @State var showPicker = false
+    @State var restEnd: Date?
+    @State var restTotal: Int = 90
+    @State var confirmFinish = false
+    @State var confirmDiscard = false
+    @State var prMessage: String?
+    @State var setsDone = 0
+    // Modo foco
+    @State var focusMode = true
+    @State var focusIndex = 0
+    @State var lastSetAt: Date?
+    @State var dismissedSuggestions: Set<UUID> = []
 
     var body: some View {
+        Group {
+            if focusMode, store.activeSession != nil {
+                focusBody
+            } else {
+                listBody
+            }
+        }
+        .sheet(isPresented: $showPicker) {
+            ExercisePicker { ex in
+                let prev = store.lastLog(for: ex.id)?.sets.last
+                let set = SetLog(reps: prev?.reps ?? 10, weight: prev?.weight ?? 0, seconds: prev?.seconds ?? 40)
+                store.activeSession?.exercises.append(ExerciseLog(exerciseID: ex.id, sets: [set, set, set]))
+            }
+        }
+        .confirmationDialog("¿Terminar entreno?", isPresented: $confirmFinish, titleVisibility: .visible) {
+            Button("Guardar y terminar") {
+                NotificationService.cancelRest()
+                store.finishWorkout()
+                haptic(.success)
+                dismiss()
+            }
+            Button("Seguir entrenando", role: .cancel) {}
+        } message: {
+            Text("Las series sin marcar no se guardarán.")
+        }
+        .confirmationDialog("¿Descartar entreno?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+            Button("Descartar", role: .destructive) {
+                NotificationService.cancelRest()
+                store.discardWorkout()
+                dismiss()
+            }
+        }
+        .sensoryFeedback(.success, trigger: setsDone)
+    }
+
+    private var listBody: some View {
         NavigationStack {
             ZStack(alignment: .bottom) {
                 Theme.background.ignoresSafeArea()
@@ -72,11 +113,18 @@ struct ActiveWorkoutView: View {
             }
             .animation(.spring(response: 0.35, dampingFraction: 0.85), value: restEnd)
             .animation(.spring, value: prMessage)
-            .sensoryFeedback(.success, trigger: setsDone)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "chevron.down") }
+                }
+                ToolbarItem(placement: .principal) {
+                    if store.activeSession != nil {
+                        Button { withAnimation(.snappy) { focusMode = true } } label: {
+                            Label("Modo foco", systemImage: "scope").font(.subheadline.weight(.semibold))
+                        }
+                        .foregroundStyle(Theme.textPrimary)
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if store.activeSession != nil {
@@ -84,31 +132,6 @@ struct ActiveWorkoutView: View {
                             .fontWeight(.bold)
                             .foregroundStyle(Theme.workout)
                     }
-                }
-            }
-            .sheet(isPresented: $showPicker) {
-                ExercisePicker { ex in
-                    let prev = store.lastLog(for: ex.id)?.sets.last
-                    let set = SetLog(reps: prev?.reps ?? 10, weight: prev?.weight ?? 0, seconds: prev?.seconds ?? 40)
-                    store.activeSession?.exercises.append(ExerciseLog(exerciseID: ex.id, sets: [set, set, set]))
-                }
-            }
-            .confirmationDialog("¿Terminar entreno?", isPresented: $confirmFinish, titleVisibility: .visible) {
-                Button("Guardar y terminar") {
-                    NotificationService.cancelRest()
-                    store.finishWorkout()
-                    haptic(.success)
-                    dismiss()
-                }
-                Button("Seguir entrenando", role: .cancel) {}
-            } message: {
-                Text("Las series sin marcar no se guardarán.")
-            }
-            .confirmationDialog("¿Descartar entreno?", isPresented: $confirmDiscard, titleVisibility: .visible) {
-                Button("Descartar", role: .destructive) {
-                    NotificationService.cancelRest()
-                    store.discardWorkout()
-                    dismiss()
                 }
             }
         }
@@ -133,7 +156,7 @@ struct ActiveWorkoutView: View {
         }
     }
 
-    private func handleSetDone(exerciseIndex: Int, set: SetLog) {
+    func handleSetDone(exerciseIndex: Int, set: SetLog) {
         guard let session = store.activeSession, session.exercises.indices.contains(exerciseIndex) else { return }
         let log = session.exercises[exerciseIndex]
         setsDone += 1
@@ -146,7 +169,7 @@ struct ActiveWorkoutView: View {
         rescheduleRest()
     }
 
-    private func rescheduleRest() {
+    func rescheduleRest() {
         guard let restEnd, let session = store.activeSession else { return }
         let name = session.exercises.first.flatMap { store.exercise($0.exerciseID)?.name } ?? "tu entreno"
         NotificationService.scheduleRest(seconds: Int(restEnd.timeIntervalSinceNow), exerciseName: name)

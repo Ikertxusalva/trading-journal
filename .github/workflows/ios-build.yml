@@ -122,6 +122,9 @@ jobs:
           APP=$(find dd -path "*Release-iphoneos*" -name "RitmoApp.app" | head -1)
           echo "App: $APP"; ls "$APP"
           mkdir -p out/Payload && cp -R "$APP" out/Payload/Ritmo.app
+          # Firma ad-hoc con los entitlements (HealthKit) para que Sideloadly los conserve.
+          codesign -f -s - --entitlements Runner/Ritmo.entitlements out/Payload/Ritmo.app
+          codesign -d --entitlements - out/Payload/Ritmo.app || true
           (cd out && zip -qr Ritmo.ipa Payload && rm -rf Payload)
           ls -la out
       - uses: actions/upload-artifact@v4

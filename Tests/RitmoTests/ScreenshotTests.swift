@@ -75,12 +75,14 @@ final class ScreenshotTests: XCTestCase {
         snap("5-rutina", HabitsScreen(), store: store, height: 1900)
         store.startWorkout(from: store.data.templates.first)
         store.activeSession?.exercises[0].sets[0].done = true
-        snap("6-entreno-en-curso", ActiveWorkoutView(), store: store, height: 1200)
+        snap("6-entreno-en-curso", ActiveWorkoutView(), store: store, height: 900)
         store.discardWorkout()
         snap("7-captura", SmartCaptureSheet(), store: store)
         snap("8-retos", ChallengeSheet(length: .d21), store: store, height: 1300)
         store.data.onboarded = false
         snap("9-bienvenida", OnboardingView(), store: store)
         snap("10-detox", DetoxView(), store: store, height: 2300)
+        snap("11-salud", HealthScreen(), store: store, height: 1900)
+        snap("12-informe", WeekReportView(), store: store, height: 1300)
     }
 }

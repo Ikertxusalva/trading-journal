@@ -65,6 +65,7 @@ extension AppStore {
             }
         }
         for i in 0..<30 { self.addWeight(78.4 - Double(i) * 0.06 + (i % 3 == 0 ? 0.3 : 0), date: today.adding(days: -29 + i)) }
+        self.loadDemoHealth()
     }
 
     /// Uso del móvil de ejemplo para los últimos 14 días (DetoxM).
