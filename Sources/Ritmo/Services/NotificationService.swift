@@ -12,11 +12,13 @@ enum NotificationService {
     static var isAvailable: Bool { Bundle.main.bundleURL.pathExtension == "app" }
 
     static func requestAuthorization() {
+        guard !isMuted, isAvailable else { return }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
 
     /// Pide permiso solo cuando hace falta (al crear el primer aviso), no al abrir la app.
     static func requestAuthorizationIfNeeded() {
+        guard !isMuted, isAvailable else { return }
         UNUserNotificationCenter.current().getNotificationSettings { settings in
             if settings.authorizationStatus == .notDetermined { requestAuthorization() }
         }

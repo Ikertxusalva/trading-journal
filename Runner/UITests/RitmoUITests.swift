@@ -43,6 +43,15 @@ final class RitmoUITests: XCTestCase {
         XCTAssertTrue(e.waitForExistence(timeout: timeout), message)
     }
 
+    /// El campo de «Añadir» ya tiene el foco al abrirse; si no, se toca en su sitio.
+    private func typeInCapture(_ field: XCUIElement, _ text: String) {
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 3) {
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "No aparece el teclado")
+        app.typeText(text)
+    }
+
     /// Desplaza la pantalla hasta que el elemento se pueda tocar.
     private func scrollTo(_ e: XCUIElement, maxSwipes: Int = 8) {
         var n = 0
@@ -73,8 +82,7 @@ final class RitmoUITests: XCTestCase {
         app.buttons["tab.add"].tap()
         let field = app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
         expect(field, "No se abre la hoja de «Añadir»")
-        field.tap()
-        field.typeText("Comprar pan para la prueba")
+        typeInCapture(field, "Comprar pan para la prueba")
         expect(element(containing: "Recordatorio"), "No detecta que es un recordatorio")
         app.buttons["Guardar"].tap()
         app.buttons["Cerrar"].firstMatch.tap()
@@ -90,8 +98,7 @@ final class RitmoUITests: XCTestCase {
         app.buttons["tab.add"].tap()
         let field = app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
         expect(field, "No se abre la hoja de «Añadir»")
-        field.tap()
-        field.typeText("Dentista mañana a las 17:30")
+        typeInCapture(field, "Dentista mañana a las 17:30")
         expect(element(containing: "17:30"), "No entiende la hora de la frase")
         expect(element(containing: "Mañana"), "No entiende «mañana»")
         expect(element(containing: "Evento"), "No detecta que es un evento")
@@ -103,16 +110,17 @@ final class RitmoUITests: XCTestCase {
     }
 
     func testMarcarUnHabitoEnInicio() {
-        let mark = app.buttons["Marcar como hecho"].firstMatch
-        scrollTo(mark)
-        expect(mark, "No hay hábitos por marcar en Inicio")
-        let before = app.buttons.matching(identifier: "Desmarcar").count
-        mark.tap()
-        let deadline = Date().addingTimeInterval(4)
-        while app.buttons.matching(identifier: "Desmarcar").count <= before && Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
-        }
-        XCTAssertEqual(app.buttons.matching(identifier: "Desmarcar").count, before + 1, "Marcar el hábito no lo deja hecho")
+        // «Caminar» está sin hacer en los datos de ejemplo.
+        let walk = app.buttons["Caminar"].firstMatch
+        expect(walk, "No está el hábito «Caminar» en Inicio")
+        scrollTo(walk)
+        XCTAssertNotEqual(walk.value as? String, "Completado", "El hábito ya estaba hecho")
+        walk.tap()
+        expectation(for: NSPredicate(format: "value == 'Completado'"), evaluatedWith: walk)
+        waitForExpectations(timeout: 5)
+        walk.tap()
+        expectation(for: NSPredicate(format: "value != 'Completado'"), evaluatedWith: walk)
+        waitForExpectations(timeout: 5)
     }
 
     func testEntrenoCompletoEnModoFoco() {
