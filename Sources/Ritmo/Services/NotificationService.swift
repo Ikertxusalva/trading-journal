@@ -128,7 +128,7 @@ enum NotificationService {
 
     /// Aviso de prueba (Ajustes → Diagnóstico).
     static func sendTest(after seconds: Int = 5) {
-        add(id: testID, title: "Ritmo funciona", body: "Las notificaciones llegan correctamente.",
+        add(id: testID, title: "Life OS funciona", body: "Las notificaciones llegan correctamente.",
             trigger: UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(seconds), repeats: false))
     }
 

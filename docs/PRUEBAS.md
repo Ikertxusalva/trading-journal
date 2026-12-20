@@ -1,4 +1,4 @@
-# Cómo comprobar que Ritmo funciona
+# Cómo comprobar que Life OS funciona
 
 Hay tres niveles de pruebas. Los dos primeros son automáticos y el tercero lo haces tú en el iPhone.
 
@@ -15,7 +15,7 @@ Más de 100 comprobaciones de lo que hace la app por dentro:
 | Rutinas | progreso por pasos, agenda, rutinas en pausa |
 | Retos | empezar, marcar días, abandonar, terminar |
 | Entreno | planes de inicio, series, volumen, guardar y descartar, subida de peso propuesta, récords (1RM), repetir el último entreno |
-| Salud | cálculo de la preparación, frases («Listo para apretar»…), informe semana / mes / año, Coach Ritmo |
+| Salud | cálculo de la preparación, frases («Listo para apretar»…), informe semana / mes / año, Coach Life OS |
 | DetoxM | totales, productividad, cambiar la categoría de una app, desconexiones |
 | Widgets | mismos números que Inicio, agenda en orden, día nuevo a medianoche, marcar hábitos desde el widget y que llegue a la app, App Group con otro nombre (Sideloadly) |
 | Datos | guardar y volver a leer, archivos antiguos o de versiones nuevas, copia de seguridad, borrar todo |

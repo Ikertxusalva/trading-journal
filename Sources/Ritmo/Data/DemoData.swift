@@ -74,7 +74,7 @@ extension AppStore {
             ("X", 4380, .unproductive), ("Claude", 4020, .neutral), ("Instagram", 2985, .unproductive),
             ("Clash Royale", 2937, .unproductive), ("Safari", 407, .neutral), ("App Store", 320, .neutral),
             ("YouTube", 235, .unproductive), ("fomo", 130, .neutral), ("TradingView", 115, .neutral),
-            ("Telegram", 98, .neutral), ("Notas", 900, .productive), ("Ritmo", 620, .productive),
+            ("Telegram", 98, .neutral), ("Notas", 900, .productive), ("Life OS", 620, .productive),
             ("Mail", 540, .productive), ("Calendario", 210, .productive),
         ]
         let today = Date().startOfDay

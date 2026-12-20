@@ -266,7 +266,7 @@ struct HealthBodyView: View {
             }
             Text("Conecta la app Salud")
                 .font(.system(size: 24, weight: .semibold)).tracking(-0.6)
-            Text("Ritmo lee tu sueño, pasos, frecuencia cardiaca en reposo, variabilidad (VFC), calorías activas y peso para calcular tu preparación diaria y adaptar los entrenos. Solo lectura: nada sale de tu iPhone.")
+            Text("Life OS lee tu sueño, pasos, frecuencia cardiaca en reposo, variabilidad (VFC), calorías activas y peso para calcular tu preparación diaria y adaptar los entrenos. Solo lectura: nada sale de tu iPhone.")
                 .font(.subheadline)
                 .foregroundStyle(Theme.textSecondary)
             PrimaryButton(title: loading ? "Conectando…" : "Conectar con Salud", systemImage: "heart.text.square") {

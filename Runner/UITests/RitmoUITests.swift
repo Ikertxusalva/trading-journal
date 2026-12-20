@@ -171,7 +171,7 @@ final class RitmoUITests: XCTestCase {
         let week = button(startingWith: "Tu semana")
         scrollTo(week)
         week.tap()
-        expect(element(containing: "Coach Ritmo"), "No se abre el informe semanal")
+        expect(element(containing: "Coach Life OS"), "No se abre el informe semanal")
         for period in ["Mes", "Año", "Semana"] {
             app.buttons[period].tap()
         }

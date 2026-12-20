@@ -37,7 +37,7 @@ enum HealthService {
             try await store.requestAuthorization(toShare: [], read: readTypes)
             return nil
         } catch {
-            return "No se pudo pedir acceso a Salud. Si instalaste Ritmo con una cuenta gratuita, puede que la firma no incluya el permiso de HealthKit. (\(error.localizedDescription))"
+            return "No se pudo pedir acceso a Salud. Si instalaste Life OS con una cuenta gratuita, puede que la firma no incluya el permiso de HealthKit. (\(error.localizedDescription))"
         }
         #else
         return "La app Salud no está disponible."

@@ -124,7 +124,7 @@ private struct WidgetGallery: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Text("Widgets de Ritmo")
+            Text("Widgets de Life OS")
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(scheme == .dark ? .white : .black)
                 .frame(maxWidth: .infinity, alignment: .leading)

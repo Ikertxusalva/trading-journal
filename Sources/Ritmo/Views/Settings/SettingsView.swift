@@ -80,7 +80,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Datos")
                 } footer: {
-                    Text("Todo se guarda solo en este iPhone. Ritmo no usa cuentas ni servidores.")
+                    Text("Todo se guarda solo en este iPhone. Life OS no usa cuentas ni servidores.")
                 }
 
                 Section {

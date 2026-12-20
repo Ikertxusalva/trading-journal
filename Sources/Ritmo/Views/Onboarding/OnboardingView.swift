@@ -52,7 +52,7 @@ struct OnboardingView: View {
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 22) {
             Spacer()
-            Text("ritmo")
+            Text("Life OS")
                 .font(.system(size: 54, weight: .bold))
             Text("Tu agenda, tus recordatorios, tus entrenos y tus hábitos.\nEn un solo sitio, a tu ritmo.")
                 .font(.title3)

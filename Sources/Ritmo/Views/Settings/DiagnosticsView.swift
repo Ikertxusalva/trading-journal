@@ -274,11 +274,11 @@ struct ManualCheck: Identifiable {
         ManualCheck(id: "detox", title: "DetoxM",
                     how: "Salud → DetoxM. Cambia la categoría de una app y empieza y para una desconexión."),
         ManualCheck(id: "widgets", title: "Widgets",
-                    how: "Mantén pulsada la pantalla de inicio → Editar → Añadir widget → Ritmo. Añade «Hábitos», marca uno desde el widget y abre Ritmo: debe aparecer marcado."),
+                    how: "Mantén pulsada la pantalla de inicio → Editar → Añadir widget → Ritmo. Añade «Hábitos», marca uno desde el widget y abre Life OS: debe aparecer marcado."),
         ManualCheck(id: "theme", title: "Modo claro y oscuro",
                     how: "Ajustes → Tema. Prueba Claro y Oscuro y recorre todas las pestañas."),
         ManualCheck(id: "persist", title: "Se guarda todo",
-                    how: "Cierra Ritmo del todo (desliza hacia arriba) y ábrela: todo lo anterior debe seguir ahí."),
+                    how: "Cierra Life OS del todo (desliza hacia arriba) y ábrela: todo lo anterior debe seguir ahí."),
         ManualCheck(id: "backup", title: "Copia de seguridad",
                     how: "Ajustes → Exportar mis datos y compártelo (por ejemplo, a Archivos)."),
     ]

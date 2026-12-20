@@ -189,18 +189,18 @@ jobs:
         run: |
           APP=$(find dd -path "*Release-iphoneos*" -name "RitmoApp.app" | head -1)
           echo "App: $APP"; ls "$APP"
-          mkdir -p out/Payload && cp -R "$APP" out/Payload/Ritmo.app
+          mkdir -p out/Payload && cp -R "$APP" out/Payload/LifeOS.app
           # Firma ad-hoc con los entitlements (HealthKit, App Group) para que Sideloadly
           # los conserve. Primero la extensión de widgets y después la app.
-          APPEX="out/Payload/Ritmo.app/PlugIns/RitmoWidgets.appex"
+          APPEX="out/Payload/LifeOS.app/PlugIns/RitmoWidgets.appex"
           test -d "$APPEX" || { echo "Falta la extensión de widgets"; exit 1; }
           codesign -f -s - --entitlements Runner/RitmoWidgets.entitlements "$APPEX"
           codesign -d --entitlements - "$APPEX" || true
-          codesign -f -s - --entitlements Runner/Ritmo.entitlements out/Payload/Ritmo.app
-          codesign -d --entitlements - out/Payload/Ritmo.app || true
-          (cd out && zip -qr Ritmo.ipa Payload && rm -rf Payload)
+          codesign -f -s - --entitlements Runner/Ritmo.entitlements out/Payload/LifeOS.app
+          codesign -d --entitlements - out/Payload/LifeOS.app || true
+          (cd out && zip -qr LifeOS.ipa Payload && rm -rf Payload)
           ls -la out
       - uses: actions/upload-artifact@v4
         with:
-          name: Ritmo-ipa
-          path: out/Ritmo.ipa
+          name: LifeOS-ipa
+          path: out/LifeOS.ipa

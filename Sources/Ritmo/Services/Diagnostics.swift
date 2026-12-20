@@ -78,7 +78,7 @@ enum Diagnostics {
 
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
-        r.info("Versión de Ritmo", "\(version) (\(build)) · iOS \(UIDevice.current.systemVersion)")
+        r.info("Versión de Life OS", "\(version) (\(build)) · iOS \(UIDevice.current.systemVersion)")
 
         if let url = store.dataFileURL {
             if let raw = try? Data(contentsOf: url) {
@@ -104,7 +104,7 @@ enum Diagnostics {
         case .authorized, .provisional, .ephemeral:
             r.info("Notificaciones", "Permitidas · \(pending) avisos programados")
         case .denied:
-            r.info("Notificaciones", "Desactivadas: actívalas en Ajustes del iPhone → Ritmo", warning: true)
+            r.info("Notificaciones", "Desactivadas: actívalas en Ajustes del iPhone → Life OS", warning: true)
         default:
             r.info("Notificaciones", "Aún no has dado permiso (se pide al crear el primer aviso)", warning: true)
         }
@@ -580,7 +580,7 @@ enum Diagnostics {
         r.equal(week.metricName, "Preparación media", "Con datos de Salud el informe muestra la preparación")
         r.equal(s.report(.year).bars.count, 12, "El informe anual tiene 12 meses")
         r.expect((4...6).contains(s.report(.month).bars.count), "El informe mensual tiene una barra por semana")
-        r.expect(!s.coachInsight(week).isEmpty, "El Coach Ritmo escribe un resumen")
+        r.expect(!s.coachInsight(week).isEmpty, "El Coach Life OS escribe un resumen")
 
         let empty = fresh()
         r.equal(empty.report(.week).metricName, "Minutos de entreno al día",

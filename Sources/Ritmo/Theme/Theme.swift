@@ -3,7 +3,7 @@ import UIKit
 
 // MARK: - Tokens
 
-/// Sistema de diseño "Ritmo 3": base monocroma de alto contraste (inspirada en
+/// Sistema de diseño "Life OS 3": base monocroma de alto contraste (inspirada en
 /// Vest Markets y Geist), un único verde de marca y color solo donde añade
 /// significado. Superficies con borde hairline en lugar de sombras.
 enum Theme {

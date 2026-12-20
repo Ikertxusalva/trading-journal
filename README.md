@@ -1,11 +1,13 @@
-# Ritmo
+# Life OS
+
+> Antes se llamaba **Ritmo**. Cambia el nombre visible (inicio del iPhone, widgets, textos); el código sigue en `Sources/Ritmo` y el identificador `com.ritmo.planner` se mantiene para que la nueva versión se instale encima y conserve tus datos.
 
 App de iOS (SwiftUI, iOS 17+) para organizar tu día: **agenda, recordatorios, entrenamiento y hábitos/rutinas/retos** en un solo sitio.
 Se compila con [xtool](https://github.com/xtool-org/xtool), sin Xcode, desde Linux, Windows (WSL) o macOS.
 
 ## Diseño
 
-![Ritmo en modo oscuro y claro](docs/preview.jpg)
+![Life OS en modo oscuro y claro](docs/preview.jpg)
 
 Sistema visual propio (`Sources/Ritmo/Theme/Theme.swift`), inspirado en interfaces de trading modernas (Vest Markets) y en Geist de Vercel:
 
@@ -17,7 +19,7 @@ Sistema visual propio (`Sources/Ritmo/Theme/Theme.swift`), inspirado en interfac
 
 ## Novedades de la versión 3.1: widgets
 
-![Widgets de Ritmo](docs/widgets.jpg)
+![Widgets de Life OS](docs/widgets.jpg)
 
 Tres widgets nativos (WidgetKit) en modo claro y oscuro:
 
@@ -30,23 +32,23 @@ Tres widgets nativos (WidgetKit) en modo claro y oscuro:
 Cómo funcionan:
 
 - La app escribe un resumen del día en un **App Group** (`group.com.ritmo.planner`) cada vez que guarda, y los widgets se recargan.
-- Al marcar un hábito en un widget, la extensión actualiza el resumen y deja la acción pendiente; Ritmo la aplica a tus datos al abrirse.
+- Al marcar un hábito en un widget, la extensión actualiza el resumen y deja la acción pendiente; Life OS la aplica a tus datos al abrirse.
 - Los widgets avanzan solos («Siguiente» cambia tras cada evento) y a medianoche empiezan el día a cero aunque no abras la app.
-- Tocar un widget abre Ritmo en la pestaña correspondiente (`ritmo://home`, `ritmo://routines`, `ritmo://workout`).
+- Tocar un widget abre Life OS en la pestaña correspondiente (`ritmo://home`, `ritmo://routines`, `ritmo://workout`).
 - Si el App Group no está disponible, los widgets muestran un ejemplo con «ABRE RITMO». Al instalar con Sideloadly el nombre del grupo puede cambiar; la app lo lee del perfil de instalación.
 
 Código: vistas y datos compartidos en `Sources/Ritmo/Widgets` (se compilan en la app y en la extensión), extensión en `Runner/Widgets`, y el resumen se genera en `Store/AppStore+Widgets.swift`. La `.ipa` de GitHub Actions ya incluye la extensión.
 
 ## Novedades de la versión 3
 
-- **Entreno rediseñado**: cabecera con anillo de *preparación* (sueño, VFC y pulso en reposo), sueño, pulso y pasos de hoy, tarjeta "Próximo" con botón de play e informe **Tu semana** (Semana / Mes / Año) con barras, media, comparación con el periodo anterior y un resumen del Coach Ritmo.
+- **Entreno rediseñado**: cabecera con anillo de *preparación* (sueño, VFC y pulso en reposo), sueño, pulso y pasos de hoy, tarjeta "Próximo" con botón de play e informe **Tu semana** (Semana / Mes / Año) con barras, media, comparación con el periodo anterior y un resumen del Coach Life OS.
 - **Modo foco al entrenar**: anillo segmentado de series, "Ejercicio 1 de 5" y el siguiente, volumen / kcal / tiempo desde la última serie, sugerencia de subir peso ("Usar 65 kg"), botones − / + para reps y peso, y un botón grande "Completar serie". Se puede volver a la lista completa.
 - **Salud** (nueva pestaña, junto a DetoxM): lee de la app Salud el sueño, los pasos, la frecuencia en reposo, la VFC, las calorías activas y el peso. Muestra la preparación del día, tarjetas con comparación frente a tu media y gráficas de sueño (14 días) y pasos (7 días). Solo lectura.
 - Todo en modo claro y oscuro.
 
 ## Novedades de la versión 2
 
-- **Captura inteligente**: escribe "Dentista mañana a las 17:30" o "Recuérdame pagar la luz el viernes" y Ritmo crea el evento o recordatorio con su fecha.
+- **Captura inteligente**: escribe "Dentista mañana a las 17:30" o "Recuérdame pagar la luz el viernes" y Life OS crea el evento o recordatorio con su fecha.
 - **Bienvenida** en tres pasos (nombre, apariencia, hábitos y plan de entreno inicial).
 - **Deshacer** al borrar, deslizar para completar/posponer, vibraciones sutiles.
 - **Sobrecarga progresiva**: sugiere subir peso cuando completaste todas las series; "Repetir último entreno"; gráfica de volumen semanal.
@@ -126,4 +128,4 @@ Tests/RitmoTests/      Capturas de pantalla automáticas (claro y oscuro)
 
 ## Créditos
 
-La sección de entrenamiento se inspira en el modelo de datos y las funciones de openGym (Duarte Santos, AGPL-3.0): estructura del catálogo de ejercicios, planes de inicio por días de la semana, registro de series, temporizador de descanso y récords. El código Swift y los textos de Ritmo están escritos desde cero; no se copia código ni contenido multimedia de openGym.
+La sección de entrenamiento se inspira en el modelo de datos y las funciones de openGym (Duarte Santos, AGPL-3.0): estructura del catálogo de ejercicios, planes de inicio por días de la semana, registro de series, temporizador de descanso y récords. El código Swift y los textos de Life OS están escritos desde cero; no se copia código ni contenido multimedia de openGym.

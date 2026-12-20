@@ -22,7 +22,7 @@ targets:
     info:
       path: Generated-Info.plist
       properties:
-        CFBundleDisplayName: Ritmo
+        CFBundleDisplayName: Life OS
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: es
@@ -31,7 +31,7 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: com.ritmo.planner
             CFBundleURLSchemes: [ritmo]
-        NSHealthShareUsageDescription: "Ritmo lee tu sueño, pasos, frecuencia cardiaca, VFC, calorías activas y peso para calcular tu preparación diaria y adaptar tus entrenos. Nada sale de tu iPhone."
+        NSHealthShareUsageDescription: "Life OS lee tu sueño, pasos, frecuencia cardiaca, VFC, calorías activas y peso para calcular tu preparación diaria y adaptar tus entrenos. Nada sale de tu iPhone."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ritmo.planner
@@ -56,7 +56,7 @@ targets:
     info:
       path: Generated-Widgets-Info.plist
       properties:
-        CFBundleDisplayName: Ritmo
+        CFBundleDisplayName: Life OS
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: es

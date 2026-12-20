@@ -6,7 +6,7 @@ import AppIntents
 
 // MARK: - Estilo de los widgets
 //
-// Mismo lenguaje que la app ("Ritmo 3"): base monocroma, un verde de marca y
+// Mismo lenguaje que la app ("Life OS 3"): base monocroma, un verde de marca y
 // color solo donde significa algo. Se compila también en la extensión, así que
 // no usa `Theme` (vive en la app) sino estos tokens equivalentes.
 
@@ -121,7 +121,7 @@ struct RWHeader: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Text(isSample ? "ABRE RITMO" : title)
+            Text(isSample ? "ABRE LIFE OS" : title)
                 .font(RW.mono)
                 .foregroundStyle(isSample ? RW.brand : RW.secondary)
                 .lineLimit(1)
@@ -313,7 +313,7 @@ struct TodayWidgetView: View {
 
     private var large: some View {
         VStack(alignment: .leading, spacing: 12) {
-            RWHeader(title: "RITMO", isSample: isSample)
+            RWHeader(title: "LIFE OS", isSample: isSample)
             HStack(spacing: 14) {
                 RWRing(progress: snapshot.progress, lineWidth: 9)
                     .frame(width: 74, height: 74)
@@ -446,7 +446,7 @@ struct HabitsWidgetView: View {
             Image(systemName: "plus.circle")
                 .font(.system(size: 22))
                 .foregroundStyle(RW.tertiary)
-            Text("Crea hábitos en Ritmo")
+            Text("Crea hábitos en Life OS")
                 .font(.system(size: 12))
                 .foregroundStyle(RW.secondary)
                 .multilineTextAlignment(.center)
@@ -591,7 +591,7 @@ struct WorkoutWidgetView: View {
             Text(nextLine.uppercased())
                 .font(RW.mono)
                 .foregroundStyle(w.doneToday ? RW.brand : RW.secondary)
-            Text(w.nextName.map { "\(w.nextEmoji ?? "") \($0)".trimmingCharacters(in: .whitespaces) } ?? "Elige un plan en Ritmo")
+            Text(w.nextName.map { "\(w.nextEmoji ?? "") \($0)".trimmingCharacters(in: .whitespaces) } ?? "Elige un plan en Life OS")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(RW.text)
                 .lineLimit(1)
@@ -648,7 +648,7 @@ struct WorkoutWidgetView: View {
             VStack(alignment: .leading, spacing: 0) {
                 RWHeader(title: "PRÓXIMO", trailing: "")
                 Spacer(minLength: 4)
-                Text(w.nextName.map { "\(w.nextEmoji ?? "") \($0)".trimmingCharacters(in: .whitespaces) } ?? "Elige un plan en Ritmo")
+                Text(w.nextName.map { "\(w.nextEmoji ?? "") \($0)".trimmingCharacters(in: .whitespaces) } ?? "Elige un plan en Life OS")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(RW.text)
                     .lineLimit(2)

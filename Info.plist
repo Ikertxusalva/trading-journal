@@ -14,7 +14,7 @@
 		</dict>
 	</array>
 	<key>CFBundleDisplayName</key>
-	<string>Ritmo</string>
+	<string>Life OS</string>
 	<key>CFBundleShortVersionString</key>
 	<string>3.1</string>
 	<key>CFBundleDevelopmentRegion</key>
@@ -24,7 +24,7 @@
 		<string>UIInterfaceOrientationPortrait</string>
 	</array>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Ritmo lee tu sueño, pasos, frecuencia cardiaca, VFC, calorías activas y peso para calcular tu preparación diaria y adaptar tus entrenos. Nada sale de tu iPhone.</string>
+	<string>Life OS lee tu sueño, pasos, frecuencia cardiaca, VFC, calorías activas y peso para calcular tu preparación diaria y adaptar tus entrenos. Nada sale de tu iPhone.</string>
 	<key>UIBackgroundModes</key>
 	<array/>
 </dict>

@@ -406,7 +406,7 @@ struct WeekReportView: View {
                     .frame(width: 44, height: 44)
                     .blur(radius: 0.5)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Coach Ritmo").font(.headline)
+                    Text("Coach Life OS").font(.headline)
                     Text("Resumen del periodo").font(.subheadline).foregroundStyle(.white.opacity(0.6))
                 }
             }

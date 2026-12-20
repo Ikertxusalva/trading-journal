@@ -51,7 +51,7 @@ final class LogicTests: XCTestCase {
         guard let dir = ProcessInfo.processInfo.environment["REPORT_DIR"] else { return }
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         let failed = checks.filter { !$0.passed }
-        var md = "## Pruebas de la lógica de Ritmo\n\n"
+        var md = "## Pruebas de la lógica de Life OS\n\n"
         md += failed.isEmpty
             ? "✅ **\(checks.count) de \(checks.count) pruebas correctas**\n\n"
             : "❌ **\(failed.count) de \(checks.count) pruebas fallan**\n\n"
