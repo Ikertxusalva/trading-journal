@@ -752,11 +752,20 @@ enum Diagnostics {
         r.expect(s.weeklyInsight(rev).contains("Meditar"), "El resumen sugiere en qué centrarse")
 
         let sat = mon.adding(days: 5), sun = mon.adding(days: 6), nextMon = mon.adding(days: 7)
+        let at19 = { (d: Date) in Calendar.app.date(bySettingHour: 19, minute: 0, second: 0, of: d)! }
+        r.equal(s.nextWeeklyReviewReminder(now: wed), at19(sun), "El aviso de revisión es el domingo a las 19:00")
+        r.equal(s.nextWeeklyReviewReminder(now: sun.addingTimeInterval(3600 * 20)), at19(sun.adding(days: 7)),
+                "Pasada la hora del domingo, el aviso pasa al domingo siguiente")
+        s.data.weeklyReviewReminder = false
+        r.equal(s.nextWeeklyReviewReminder(now: wed), nil, "Con el aviso desactivado no se programa nada")
+        s.data.weeklyReviewReminder = true
         r.equal(s.weekToReview(now: wed), nil, "Entre semana no pide revisar")
         r.equal(s.weekToReview(now: sat), mon, "El sábado pide revisar la semana actual")
         r.equal(s.weekToReview(now: nextMon.addingTimeInterval(3600 * 9)), mon, "El lunes pide revisar la semana que terminó")
         s.saveWeeklyReview(week: sun, wentWell: "Constancia", toChange: "Dormir más", nextIntention: "Menos móvil", now: sun)
         r.equal(s.weekToReview(now: sun), nil, "Una semana revisada ya no se vuelve a pedir")
+        r.equal(s.nextWeeklyReviewReminder(now: sat), at19(sun.adding(days: 7)),
+                "Con la semana ya revisada, el aviso es para el domingo siguiente")
         r.equal(s.weekNote(nextMon.adding(days: 2)).intention, "Menos móvil", "La intención se guarda para la semana siguiente")
         r.equal(s.weekNote(wed).wentWell, "Constancia", "La reflexión queda guardada en su semana")
 

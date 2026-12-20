@@ -58,6 +58,14 @@ struct SettingsView: View {
                 }
 
                 Section("Notificaciones") {
+                    Toggle("Recordar la revisión semanal", isOn: Binding(
+                        get: { store.data.weeklyReviewReminder },
+                        set: { on in
+                            store.data.weeklyReviewReminder = on
+                            if on { NotificationService.requestAuthorizationIfNeeded() }
+                            store.scheduleWeeklyReviewReminder()
+                        }))
+                        .accessibilityIdentifier("settings.weeklyReminder")
                     Button("Revisar permisos") { NotificationService.openSettings() }
                     Button("Reprogramar todos los avisos") {
                         store.rescheduleAllNotifications()

@@ -150,5 +150,30 @@ extension AppStore {
             $0.reviewedAt = now
         }
         updateWeek(week.startOfWeek.adding(days: 7)) { $0.intention = nextIntention }
+        scheduleWeeklyReviewReminder(now: now)
+    }
+
+    // MARK: Aviso del domingo
+
+    /// Hora del aviso: domingo a las 19:00.
+    static let weeklyReminderHour = 19
+
+    /// Cuándo avisar de la revisión: este domingo a las 19:00 si la semana
+    /// aún no está revisada y no ha pasado la hora; si no, el domingo siguiente.
+    /// nil si el aviso está desactivado.
+    func nextWeeklyReviewReminder(now: Date = Date()) -> Date? {
+        guard data.weeklyReviewReminder else { return nil }
+        func sunday(_ weekStart: Date) -> Date {
+            Calendar.app.date(bySettingHour: Self.weeklyReminderHour, minute: 0, second: 0,
+                              of: weekStart.adding(days: 6))!
+        }
+        let thisWeek = now.startOfWeek
+        if weekNote(thisWeek).reviewedAt == nil, now < sunday(thisWeek) { return sunday(thisWeek) }
+        return sunday(thisWeek.adding(days: 7))
+    }
+
+    func scheduleWeeklyReviewReminder(now: Date = Date()) {
+        guard storage == .documents else { return }
+        NotificationService.scheduleWeeklyReview(at: nextWeeklyReviewReminder(now: now))
     }
 }

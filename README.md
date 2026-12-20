@@ -31,6 +31,7 @@ Código: `Store/AppStore+Training.swift`, `HealthService.saveWorkout` y el diál
 - Una frase automática resume la semana y señala el hábito que más se te resistió.
 - Anotas qué ha ido bien y qué cambiarías, y fijas una **intención para la semana siguiente**. Esa intención se queda en Inicio toda la semana, con el progreso en curso.
 - Las revisiones se guardan con el resto de tus datos, así que también van en la copia de seguridad.
+- **Aviso del domingo**: el domingo a las 19:00 te llega «Revisa tu semana» si aún no la has revisado (si ya lo hiciste el sábado, pasa al domingo siguiente). Se desactiva en *Ajustes → Notificaciones → Recordar la revisión semanal*.
 
 Código: `Store/AppStore+Weekly.swift` y `Views/Home/WeeklyReviewView.swift`. Las pruebas están en la sección «Semana» del diagnóstico.
 

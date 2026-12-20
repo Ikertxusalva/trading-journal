@@ -107,6 +107,17 @@ enum NotificationService {
     static let focusID = "ritmo-focus-timer"
     static let detoxID = "ritmo-detox-timer"
     static let testID = "ritmo-test"
+    static let weeklyReviewID = "ritmo-weekly-review"
+
+    /// Aviso de la revisión semanal (uno solo pendiente; nil lo quita).
+    static func scheduleWeeklyReview(at date: Date?) {
+        cancelTimer(id: weeklyReviewID)
+        guard let date, date > Date() else { return }
+        let comps = Calendar.app.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        add(id: weeklyReviewID, title: "Revisa tu semana",
+            body: "Dos minutos para ver cómo te ha ido y fijar la intención de la próxima semana.",
+            trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false))
+    }
 
     static func scheduleRest(seconds: Int, exerciseName: String) {
         scheduleTimer(seconds: seconds, title: "Descanso terminado", body: "Siguiente serie de \(exerciseName)")

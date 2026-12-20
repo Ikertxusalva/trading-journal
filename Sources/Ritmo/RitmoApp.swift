@@ -34,6 +34,7 @@ struct RitmoApp: App {
             if phase == .background {
                 store.saveNow()
                 store.backUpNow()
+                store.scheduleWeeklyReviewReminder()
             }
             if phase == .active {
                 store.applyWidgetActions()
