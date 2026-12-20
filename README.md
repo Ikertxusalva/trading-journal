@@ -15,6 +15,13 @@ Sistema visual propio (`Sources/Ritmo/Theme/Theme.swift`), inspirado en interfac
 - **Cifras protagonistas** con decimales pequeños, **etiquetas monoespaciadas** en mayúsculas para metadatos, titulares con tracking negativo y degradado.
 - **Barras segmentadas** de progreso, puntos de estado y una **trama de puntos** sutil en las cabeceras.
 
+## Novedades de la versión 3
+
+- **Entreno rediseñado**: cabecera con anillo de *preparación* (sueño, VFC y pulso en reposo), sueño, pulso y pasos de hoy, tarjeta "Próximo" con botón de play e informe **Tu semana** (Semana / Mes / Año) con barras, media, comparación con el periodo anterior y un resumen del Coach Ritmo.
+- **Modo foco al entrenar**: anillo segmentado de series, "Ejercicio 1 de 5" y el siguiente, volumen / kcal / tiempo desde la última serie, sugerencia de subir peso ("Usar 65 kg"), botones − / + para reps y peso, y un botón grande "Completar serie". Se puede volver a la lista completa.
+- **Salud** (nueva pestaña, junto a DetoxM): lee de la app Salud el sueño, los pasos, la frecuencia en reposo, la VFC, las calorías activas y el peso. Muestra la preparación del día, tarjetas con comparación frente a tu media y gráficas de sueño (14 días) y pasos (7 días). Solo lectura.
+- Todo en modo claro y oscuro.
+
 ## Novedades de la versión 2
 
 - **Captura inteligente**: escribe "Dentista mañana a las 17:30" o "Recuérdame pagar la luz el viernes" y Ritmo crea el evento o recordatorio con su fecha.
@@ -45,6 +52,10 @@ iOS no deja que una app lea directamente el "Tiempo de uso": hay que usar la API
 2. **Datos**: por privacidad, los minutos por app solo pueden leerse y pintarse dentro de una extensión `DeviceActivityReport`. La interfaz de DetoxM recibe un `UsageDay`, así que la misma vista puede alojarse en esa extensión.
 
 Mientras tanto, DetoxM funciona con tus sesiones de desconexión y con datos de ejemplo (menú ⚙︎ → "Cargar datos de ejemplo").
+
+### Salud y HealthKit
+
+La app pide permiso de **solo lectura** a HealthKit (`NSHealthShareUsageDescription` y el entitlement `com.apple.developer.healthkit` en `Ritmo.entitlements`). Sin permiso o sin datos, la pestaña Salud ofrece "Ver con datos de ejemplo". La preparación es una estimación orientativa, no un dato médico.
 
 ## Probar en el simulador
 

@@ -45,6 +45,7 @@ struct WorkoutHero: View {
                             StatusDot(color: readiness.map { $0 >= 60 ? Theme.positive : Theme.warning } ?? Theme.positive)
                             Text(readiness.map(HealthSnapshot.readinessLabel) ?? "Tu semana: \(weekDone)/\(goal)")
                                 .font(.subheadline.weight(.medium))
+                                .lineLimit(1).minimumScaleFactor(0.7)
                             Image(systemName: "chevron.right").font(.caption2.weight(.bold))
                         }
                         .padding(.horizontal, 12).padding(.vertical, 7)
@@ -86,7 +87,7 @@ struct WorkoutHero: View {
         if let h = store.health, let today = h.today {
             HStack(spacing: 8) {
                 MetricChip(icon: "moon", value: today.sleepMinutes > 0 ? today.sleepMinutes.hoursMinutes : "—", label: "Sueño", tint: Theme.sleep)
-                MetricChip(icon: "heart", value: today.restingHR.map { "\(Int($0)) lpm" } ?? "—", label: "FC reposo", tint: Theme.heart)
+                MetricChip(icon: "heart", value: today.restingHR.map { "\(Int($0)) lpm" } ?? "—", label: "Reposo", tint: Theme.heart)
                 MetricChip(icon: "shoeprints.fill", value: today.steps.formatted(), label: "Pasos", tint: Theme.steps)
             }
         } else {
@@ -389,7 +390,7 @@ struct WeekReportView: View {
                        good: r.workoutsDelta >= 0)
             ReportTile(icon: "scalemass", tint: Theme.steps,
                        value: r.weightDelta.map { String(format: "%@%.1f kg", $0 > 0 ? "+" : "", $0) } ?? "—",
-                       label: "Peso", delta: r.weightDelta == nil ? nil : "en el periodo", good: true)
+                       label: "Peso del periodo", delta: nil, good: true)
             ReportTile(icon: "moon", tint: Theme.sleep, value: r.avgSleep?.hoursMinutes ?? "—", label: "Sueño medio",
                        delta: r.sleepDelta.map { "\($0 >= 0 ? "+" : "")\($0)m" }, good: (r.sleepDelta ?? 0) >= 0)
             ReportTile(icon: "flame", tint: Theme.energy, value: r.avgKcal.map { $0.formatted() } ?? "—", label: "kcal activas",
@@ -437,17 +438,21 @@ struct ReportTile: View {
                 .frame(width: 44, height: 44)
                 .background(Circle().fill(tint.opacity(0.14)))
             VStack(alignment: .leading, spacing: 2) {
-                Text(value)
-                    .font(.system(size: 19, weight: .semibold).monospacedDigit())
-                    .lineLimit(1).minimumScaleFactor(0.7)
-                HStack(spacing: 4) {
-                    Text(label).foregroundStyle(Theme.textSecondary)
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(value)
+                        .font(.system(size: 19, weight: .semibold).monospacedDigit())
+                        .lineLimit(1).minimumScaleFactor(0.7)
                     if let delta {
-                        Text(delta).foregroundStyle(good ? Theme.positive : Theme.energy).fontWeight(.medium)
+                        Text(delta)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(good ? Theme.positive : Theme.energy)
+                            .lineLimit(1).fixedSize()
                     }
                 }
-                .font(.caption)
-                .lineLimit(1).minimumScaleFactor(0.8)
+                Text(label)
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1).minimumScaleFactor(0.8)
             }
             Spacer(minLength: 0)
         }

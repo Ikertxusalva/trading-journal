@@ -223,8 +223,13 @@ struct HealthBodyView: View {
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
             }
             .chartXAxis {
-                AxisMarks(values: .stride(by: .day)) { _ in
-                    AxisValueLabel(format: .dateTime.weekday(.narrow), centered: true).font(Theme.Font.label)
+                AxisMarks(values: .stride(by: .day)) { v in
+                    AxisValueLabel(centered: true) {
+                        if let d = v.as(Date.self) {
+                            Text(["D", "L", "M", "X", "J", "V", "S"][Calendar.app.component(.weekday, from: d) - 1])
+                                .font(Theme.Font.label)
+                        }
+                    }
                 }
             }
             .chartYAxis(.hidden)
