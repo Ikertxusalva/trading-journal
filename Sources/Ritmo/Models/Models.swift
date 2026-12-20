@@ -311,6 +311,27 @@ struct DayNote: Codable, Hashable {
     var focusMinutes = 0
 }
 
+/// Notas de una semana: la revisión del domingo y la intención con la que empieza.
+struct WeekNote: Codable, Hashable {
+    /// Intención para esta semana (se escribe en la revisión de la anterior).
+    var intention = ""
+    var wentWell = ""
+    var toChange = ""
+    /// Cuándo se hizo la revisión de esta semana (nil = pendiente).
+    var reviewedAt: Date? = nil
+
+    init() {}
+
+    // Tolerante a campos ausentes, para poder añadir más sin romper copias antiguas.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        intention = (try? c.decodeIfPresent(String.self, forKey: .intention)) ?? ""
+        wentWell = (try? c.decodeIfPresent(String.self, forKey: .wentWell)) ?? ""
+        toChange = (try? c.decodeIfPresent(String.self, forKey: .toChange)) ?? ""
+        reviewedAt = (try? c.decodeIfPresent(Date.self, forKey: .reviewedAt)) ?? nil
+    }
+}
+
 // MARK: - Utilidades de fecha
 
 enum DayKey {

@@ -17,6 +17,15 @@ Sistema visual propio (`Sources/Ritmo/Theme/Theme.swift`), inspirado en interfac
 - **Cifras protagonistas** con decimales pequeños, **etiquetas monoespaciadas** en mayúsculas para metadatos, titulares con tracking negativo y degradado.
 - **Barras segmentadas** de progreso, puntos de estado y una **trama de puntos** sutil en las cabeceras.
 
+## Revisión semanal en Inicio
+
+- El **fin de semana y el lunes** aparece en Inicio la tarjeta *Revisa tu semana*. En dos minutos ves cómo fue la semana frente a la anterior: hábitos cumplidos, entrenos frente a tu objetivo, sueño medio, tiempo de móvil, minutos de foco y recordatorios hechos, más el detalle de cada hábito.
+- Una frase automática resume la semana y señala el hábito que más se te resistió.
+- Anotas qué ha ido bien y qué cambiarías, y fijas una **intención para la semana siguiente**. Esa intención se queda en Inicio toda la semana, con el progreso en curso.
+- Las revisiones se guardan con el resto de tus datos, así que también van en la copia de seguridad.
+
+Código: `Store/AppStore+Weekly.swift` y `Views/Home/WeeklyReviewView.swift`. Las pruebas están en la sección «Semana» del diagnóstico.
+
 ## Novedades de la versión 3.2: copias de seguridad
 
 - **Copia automática en iCloud Drive**: en *Ajustes → Copia de seguridad* eliges una carpeta (normalmente de iCloud Drive) y, cada vez que sales de Life OS, se guarda ahí `LifeOS-copia.json` (la más reciente) y una copia por día (`LifeOS-copia-AAAA-MM-DD.json`, las últimas 14). Si borras la app o cambias de iPhone, tus datos siguen en iCloud.

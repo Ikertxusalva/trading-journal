@@ -53,6 +53,8 @@ struct AppData: Codable {
     var healthLinked = false
     var stepGoal = 8000
     var weeklyWorkoutGoal = 4
+    // v3.2: revisión semanal (clave = DayKey del lunes de la semana)
+    var weeks: [String: WeekNote] = [:]
 
     init() {}
 
@@ -61,6 +63,7 @@ struct AppData: Codable {
         case customExercises, days, waterGoal, focusGoal, seeded, appearance, onboarded, weightIncrement, hapticsEnabled
         case usage, appCategories, detoxSessions, dailyLimitMinutes, screenTimeLinked
         case health, healthLinked, stepGoal, weeklyWorkoutGoal
+        case weeks
     }
 
     init(from decoder: Decoder) throws {
@@ -96,6 +99,7 @@ struct AppData: Codable {
         healthLinked = v(.healthLinked, false)
         stepGoal = v(.stepGoal, 8000)
         weeklyWorkoutGoal = v(.weeklyWorkoutGoal, 4)
+        weeks = v(.weeks, [:])
     }
 }
 

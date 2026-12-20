@@ -50,7 +50,7 @@ final class DiagnosticRecorder {
 @MainActor
 enum Diagnostics {
     static let logicSections = ["Calendario", "Recordatorios", "Añadir rápido", "Hábitos", "Rutinas",
-                                "Retos", "Entreno", "Salud", "DetoxM", "Widgets", "Datos"]
+                                "Retos", "Entreno", "Salud", "DetoxM", "Widgets", "Semana", "Datos"]
 
     /// Ejecuta todas las pruebas de lógica. Es rápido (milisegundos) y no tiene efectos.
     static func runLogic() -> [DiagnosticCheck] {
@@ -62,7 +62,7 @@ enum Diagnostics {
         let suites: [(String, (DiagnosticRecorder) -> Void)] = [
             ("Calendario", calendar), ("Recordatorios", reminders), ("Añadir rápido", quickAdd),
             ("Hábitos", habits), ("Rutinas", routines), ("Retos", challenges), ("Entreno", workouts),
-            ("Salud", health), ("DetoxM", detox), ("Widgets", widgets), ("Datos", dataChecks),
+            ("Salud", health), ("DetoxM", detox), ("Widgets", widgets), ("Semana", weekly), ("Datos", dataChecks),
         ]
         for (name, suite) in suites {
             r.section = name
@@ -638,6 +638,57 @@ enum Diagnostics {
         r.equal(DetoxSession(start: Date().addingTimeInterval(-1900), end: Date(), goalMinutes: 30).reachedGoal, true,
                 "Llegar a los minutos objetivo cuenta como conseguido")
         r.equal(4380.usageText, "1h 13m", "Los tiempos se escriben como «1h 13m»")
+    }
+
+    // MARK: Semana
+
+    private static func weekly(_ r: DiagnosticRecorder) {
+        let s = fresh()
+        // Un miércoles fijo para que la prueba no dependa del día en que se ejecuta.
+        let wed = Calendar.app.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 12))!
+        let mon = wed.startOfWeek
+        var read = Habit(name: "Leer")
+        for i in 0..<3 { read.log[DayKey.of(mon.adding(days: i))] = 1 }          // lun-mié: 3/3
+        read.log[DayKey.of(mon.adding(days: -7))] = 1                           // semana anterior: 1/7
+        read.createdAt = mon.adding(days: -14)
+        var med = Habit(name: "Meditar", kind: .minutes, target: 10)
+        med.log[DayKey.of(mon)] = 10                                            // 1/3
+        med.createdAt = mon.adding(days: -14)
+        s.upsert(read)
+        s.upsert(med)
+        var gym = WorkoutSession(name: "Empuje", start: mon.adding(days: 1), exercises: [])
+        gym.end = gym.start.addingTimeInterval(3600)
+        s.data.sessions = [gym]
+        s.data.weeklyWorkoutGoal = 3
+        s.updateDay(mon) { $0.focusMinutes = 25 }
+        s.updateDay(mon.adding(days: 1)) { $0.focusMinutes = 20 }
+
+        let rev = s.weeklyReview(for: wed, now: wed)
+        r.equal(rev.daysElapsed, 3, "La semana solo cuenta los días ya vividos")
+        r.equal(rev.habits.first { $0.habit.name == "Leer" }.map { "\($0.done)/\($0.due)" }, "3/3", "Cuenta los días cumplidos de cada hábito")
+        r.expect(abs((rev.habitRate ?? 0) - 4.0 / 6.0) < 0.001, "El % de hábitos es la media de los días",
+                 "Se obtuvo \(rev.habitRate ?? -1)")
+        r.expect((rev.habitRateDelta ?? 0) > 0, "Compara los hábitos con la semana anterior")
+        r.equal(rev.best?.habit.name, "Leer", "Destaca el hábito mejor cumplido")
+        r.equal(rev.weakest?.habit.name, "Meditar", "Señala el hábito a mejorar")
+        r.equal(rev.workouts, 1, "Cuenta los entrenos de la semana")
+        r.equal(rev.focusMinutes, 45, "Suma los minutos de foco")
+        r.expect(s.weeklyInsight(rev).contains("Meditar"), "El resumen sugiere en qué centrarse")
+
+        let sat = mon.adding(days: 5), sun = mon.adding(days: 6), nextMon = mon.adding(days: 7)
+        r.equal(s.weekToReview(now: wed), nil, "Entre semana no pide revisar")
+        r.equal(s.weekToReview(now: sat), mon, "El sábado pide revisar la semana actual")
+        r.equal(s.weekToReview(now: nextMon.addingTimeInterval(3600 * 9)), mon, "El lunes pide revisar la semana que terminó")
+        s.saveWeeklyReview(week: sun, wentWell: "Constancia", toChange: "Dormir más", nextIntention: "Menos móvil", now: sun)
+        r.equal(s.weekToReview(now: sun), nil, "Una semana revisada ya no se vuelve a pedir")
+        r.equal(s.weekNote(nextMon.adding(days: 2)).intention, "Menos móvil", "La intención se guarda para la semana siguiente")
+        r.equal(s.weekNote(wed).wentWell, "Constancia", "La reflexión queda guardada en su semana")
+
+        if let raw = Backup.encode(s.data), let back = Backup.decode(raw) {
+            r.equal(back.weeks[AppStore.weekKey(wed)]?.toChange, "Dormir más", "Las revisiones se incluyen en las copias de seguridad")
+        } else {
+            r.expect(false, "Las revisiones se incluyen en las copias de seguridad")
+        }
     }
 
     // MARK: Datos
