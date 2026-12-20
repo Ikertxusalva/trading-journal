@@ -96,3 +96,35 @@ jobs:
           name: app-run
           path: ${{ runner.temp }}/run
           if-no-files-found: warn
+
+  # Paquete .ipa sin firmar para instalar en un iPhone con Sideloadly/AltStore
+  # (lo firman con tu Apple ID al instalar).
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode y xcodegen
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+          brew install xcodegen
+          cd Runner && xcodegen generate
+      - name: Compilar para iPhone
+        run: |
+          set -o pipefail
+          xcodebuild -project Runner/RitmoRunner.xcodeproj -scheme RitmoApp -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath dd -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 \
+            | tee ipa.log | grep -E "error:|BUILD" || true
+          grep -q "BUILD SUCCEEDED" ipa.log
+      - name: Empaquetar .ipa
+        run: |
+          APP=$(find dd -path "*Release-iphoneos*" -name "RitmoApp.app" | head -1)
+          echo "App: $APP"; ls "$APP"
+          mkdir -p out/Payload && cp -R "$APP" out/Payload/Ritmo.app
+          (cd out && zip -qr Ritmo.ipa Payload && rm -rf Payload)
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ritmo-ipa
+          path: out/Ritmo.ipa
