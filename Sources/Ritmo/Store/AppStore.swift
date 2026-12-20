@@ -1,0 +1,534 @@
+import Foundation
+import SwiftUI
+
+/// Todo el estado de la app, persistido como JSON en el directorio de documentos.
+struct AppData: Codable {
+    var userName = ""
+    var events: [CalendarEvent] = []
+    var reminders: [ReminderItem] = []
+    var habits: [Habit] = []
+    var routines: [DailyRoutine] = []
+    var challenges: [Challenge] = []
+    var templates: [WorkoutTemplate] = []
+    var sessions: [WorkoutSession] = []
+    var bodyWeights: [BodyWeightEntry] = []
+    var customExercises: [Exercise] = []
+    var days: [String: DayNote] = [:]
+    var waterGoal = 8
+    var focusGoal = 60
+    var seeded = false
+}
+
+@MainActor
+final class AppStore: ObservableObject {
+    @Published var data: AppData {
+        didSet { scheduleSave() }
+    }
+    /// Sesión de entrenamiento en curso (se guarda también para sobrevivir a un cierre).
+    @Published var activeSession: WorkoutSession? {
+        didSet { saveActiveSession() }
+    }
+
+    private let fileURL: URL
+    private let activeURL: URL
+    private var saveTask: Task<Void, Never>?
+
+    init() {
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        fileURL = dir.appendingPathComponent("ritmo.json")
+        activeURL = dir.appendingPathComponent("ritmo-active-workout.json")
+        if let raw = try? Data(contentsOf: fileURL),
+           let decoded = try? JSONDecoder().decode(AppData.self, from: raw) {
+            data = decoded
+        } else {
+            data = AppData()
+        }
+        if let raw = try? Data(contentsOf: activeURL) {
+            activeSession = try? JSONDecoder().decode(WorkoutSession.self, from: raw)
+        }
+        if !data.seeded { seed() }
+    }
+
+    // MARK: Persistencia
+
+    private func scheduleSave() {
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled else { return }
+            self?.saveNow()
+        }
+    }
+
+    func saveNow() {
+        guard let raw = try? JSONEncoder().encode(data) else { return }
+        try? raw.write(to: fileURL, options: .atomic)
+    }
+
+    private func saveActiveSession() {
+        if let activeSession, let raw = try? JSONEncoder().encode(activeSession) {
+            try? raw.write(to: activeURL, options: .atomic)
+        } else {
+            try? FileManager.default.removeItem(at: activeURL)
+        }
+    }
+
+    private func seed() {
+        let today = Date().startOfDay
+        let cal = Calendar.app
+        func at(_ h: Int, _ m: Int = 0, _ day: Date = today) -> Date {
+            cal.date(bySettingHour: h, minute: m, second: 0, of: day) ?? day
+        }
+        data.habits = [
+            Habit(name: "Beber agua", icon: "drop.fill", colorIndex: 0, kind: .count, target: 8),
+            Habit(name: "Leer 20 páginas", icon: "book.fill", colorIndex: 3),
+            Habit(name: "Meditar", icon: "leaf.fill", colorIndex: 1, kind: .minutes, target: 10),
+        ]
+        data.routines = [
+            DailyRoutine(name: "Rutina de mañana", icon: "sunrise.fill", colorIndex: 2, time: at(7), steps: [
+                RoutineStep(title: "Vaso de agua", minutes: 1),
+                RoutineStep(title: "Estiramientos", minutes: 10),
+                RoutineStep(title: "Planificar el día", minutes: 5),
+            ], isActive: false),
+        ]
+        data.events = [
+            CalendarEvent(title: "Revisión semanal", start: at(18, 30), end: at(19, 0), colorIndex: 3),
+        ]
+        data.reminders = [
+            ReminderItem(title: "Comprar zapatillas para correr"),
+            ReminderItem(title: "Llamar a mamá", bucket: .today),
+        ]
+        data.seeded = true
+    }
+
+    // MARK: Día
+
+    func day(_ date: Date) -> DayNote {
+        data.days[DayKey.of(date)] ?? DayNote()
+    }
+
+    func updateDay(_ date: Date, _ change: (inout DayNote) -> Void) {
+        var note = day(date)
+        change(&note)
+        data.days[DayKey.of(date)] = note
+    }
+
+    // MARK: Calendario
+
+    func events(on date: Date) -> [CalendarEvent] {
+        let start = date.startOfDay, end = start.adding(days: 1)
+        return data.events
+            .filter { $0.start < end && $0.end > start || ($0.allDay && $0.start.isSameDay(date)) }
+            .sorted { $0.start < $1.start }
+    }
+
+    func upsert(_ event: CalendarEvent) {
+        if let i = data.events.firstIndex(where: { $0.id == event.id }) {
+            data.events[i] = event
+        } else {
+            data.events.append(event)
+        }
+        NotificationService.schedule(event: event)
+    }
+
+    func delete(_ event: CalendarEvent) {
+        data.events.removeAll { $0.id == event.id }
+        NotificationService.cancel(id: event.id)
+    }
+
+    /// Cosas que pasan en un día: eventos, entrenos programados, recordatorios con fecha.
+    func agenda(on date: Date) -> [AgendaItem] {
+        var items: [AgendaItem] = events(on: date).map {
+            AgendaItem(id: $0.id, title: $0.title, time: $0.allDay ? nil : $0.start, end: $0.end,
+                       kind: .event, colorIndex: $0.colorIndex)
+        }
+        for t in data.templates where t.weekdays.contains(date.weekday) {
+            let done = data.sessions.contains { $0.templateID == t.id && $0.start.isSameDay(date) }
+            items.append(AgendaItem(id: t.id, title: "\(t.emoji) \(t.name)", time: nil, end: nil,
+                                    kind: .workout, colorIndex: 5, done: done))
+        }
+        for r in data.routines where r.isActive && r.weekdays.contains(date.weekday) {
+            let time = Calendar.app.date(
+                bySettingHour: Calendar.app.component(.hour, from: r.time),
+                minute: Calendar.app.component(.minute, from: r.time), second: 0, of: date)
+            items.append(AgendaItem(id: r.id, title: r.name, time: time, end: nil, kind: .routine,
+                                    colorIndex: r.colorIndex, done: routineProgress(r, on: date) >= 1))
+        }
+        for rem in data.reminders where !rem.isDone {
+            if let due = rem.dueDate, due.isSameDay(date) {
+                items.append(AgendaItem(id: rem.id, title: rem.title, time: rem.hasAlarm ? due : nil, end: nil,
+                                        kind: .reminder, colorIndex: 2))
+            } else if rem.dueDate == nil, date.isSameDay(Date()), rem.bucket == .today {
+                items.append(AgendaItem(id: rem.id, title: rem.title, time: nil, end: nil, kind: .reminder, colorIndex: 2))
+            }
+        }
+        return items.sorted {
+            switch ($0.time, $1.time) {
+            case let (a?, b?): return a < b
+            case (nil, _?): return true
+            case (_?, nil): return false
+            default: return $0.title < $1.title
+            }
+        }
+    }
+
+    func hasActivity(on date: Date) -> Bool {
+        !events(on: date).isEmpty
+            || data.sessions.contains { $0.start.isSameDay(date) }
+            || data.reminders.contains { $0.dueDate.map { $0.isSameDay(date) } ?? false }
+    }
+
+    // MARK: Recordatorios
+
+    func addReminder(_ title: String, bucket: ReminderBucket = .inbox) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        var item = ReminderItem(title: trimmed, bucket: bucket)
+        if bucket == .tomorrow { item.dueDate = Date().adding(days: 1).startOfDay }
+        data.reminders.insert(item, at: 0)
+    }
+
+    func upsert(_ reminder: ReminderItem) {
+        if let i = data.reminders.firstIndex(where: { $0.id == reminder.id }) {
+            data.reminders[i] = reminder
+        } else {
+            data.reminders.insert(reminder, at: 0)
+        }
+        NotificationService.schedule(reminder: reminder)
+    }
+
+    func move(_ reminder: ReminderItem, to bucket: ReminderBucket) {
+        var r = reminder
+        r.bucket = bucket
+        switch bucket {
+        case .today: r.dueDate = r.hasAlarm ? r.dueDate : nil
+        case .tomorrow: r.dueDate = Date().adding(days: 1).startOfDay
+        case .inbox: r.dueDate = nil; r.hasAlarm = false
+        case .scheduled: if r.dueDate == nil { r.dueDate = Date().adding(days: 1) }
+        }
+        upsert(r)
+    }
+
+    func toggle(_ reminder: ReminderItem) {
+        var r = reminder
+        r.isDone.toggle()
+        r.completedAt = r.isDone ? Date() : nil
+        upsert(r)
+        if r.isDone { NotificationService.cancel(id: r.id) }
+    }
+
+    func delete(_ reminder: ReminderItem) {
+        data.reminders.removeAll { $0.id == reminder.id }
+        NotificationService.cancel(id: reminder.id)
+    }
+
+    /// Mueve "Mañana" a "Hoy" cuando cambia el día.
+    func rollOverReminders() {
+        let today = Date().startOfDay
+        for i in data.reminders.indices where data.reminders[i].bucket == .tomorrow {
+            if let due = data.reminders[i].dueDate, due <= today {
+                data.reminders[i].bucket = .today
+            }
+        }
+    }
+
+    // MARK: Hábitos
+
+    func habitValue(_ habit: Habit, on date: Date) -> Int {
+        habit.log[DayKey.of(date)] ?? 0
+    }
+
+    func isHabitDue(_ habit: Habit, on date: Date) -> Bool {
+        habit.weekdays.contains(date.weekday)
+    }
+
+    func bumpHabit(_ habit: Habit, on date: Date = Date(), by delta: Int = 1) {
+        guard let i = data.habits.firstIndex(where: { $0.id == habit.id }) else { return }
+        let key = DayKey.of(date)
+        let current = data.habits[i].log[key] ?? 0
+        if habit.kind == .check {
+            data.habits[i].log[key] = current >= 1 ? 0 : 1
+        } else {
+            data.habits[i].log[key] = max(0, current + delta)
+        }
+    }
+
+    func habitStreak(_ habit: Habit) -> Int {
+        var streak = 0
+        var date = Date().startOfDay
+        // Si hoy aún no está hecho, empieza a contar desde ayer.
+        if habitValue(habit, on: date) < habit.target { date = date.adding(days: -1) }
+        for _ in 0..<366 {
+            if !isHabitDue(habit, on: date) { date = date.adding(days: -1); continue }
+            if habitValue(habit, on: date) >= habit.target {
+                streak += 1
+                date = date.adding(days: -1)
+            } else { break }
+        }
+        return streak
+    }
+
+    func upsert(_ habit: Habit) {
+        if let i = data.habits.firstIndex(where: { $0.id == habit.id }) {
+            data.habits[i] = habit
+        } else {
+            data.habits.append(habit)
+        }
+        NotificationService.schedule(habit: habit)
+    }
+
+    func delete(_ habit: Habit) {
+        data.habits.removeAll { $0.id == habit.id }
+        NotificationService.cancel(id: habit.id)
+    }
+
+    // MARK: Rutinas diarias
+
+    func routineProgress(_ routine: DailyRoutine, on date: Date) -> Double {
+        guard !routine.steps.isEmpty else { return 0 }
+        let done = routine.log[DayKey.of(date)]?.count ?? 0
+        return Double(done) / Double(routine.steps.count)
+    }
+
+    func toggleStep(_ step: RoutineStep, in routine: DailyRoutine, on date: Date = Date()) {
+        guard let i = data.routines.firstIndex(where: { $0.id == routine.id }) else { return }
+        let key = DayKey.of(date)
+        var set = data.routines[i].log[key] ?? []
+        if set.contains(step.id) { set.remove(step.id) } else { set.insert(step.id) }
+        data.routines[i].log[key] = set
+    }
+
+    func upsert(_ routine: DailyRoutine) {
+        if let i = data.routines.firstIndex(where: { $0.id == routine.id }) {
+            data.routines[i] = routine
+        } else {
+            data.routines.append(routine)
+        }
+        NotificationService.schedule(routine: routine)
+    }
+
+    func delete(_ routine: DailyRoutine) {
+        data.routines.removeAll { $0.id == routine.id }
+        NotificationService.cancel(id: routine.id)
+    }
+
+    // MARK: Retos
+
+    func activeChallenge(_ length: ChallengeLength) -> Challenge? {
+        data.challenges.first { $0.length == length && $0.isActive }
+    }
+
+    func start(_ challenge: Challenge) {
+        data.challenges.append(challenge)
+    }
+
+    func toggleChallengeDay(_ challenge: Challenge, date: Date = Date()) {
+        guard let i = data.challenges.firstIndex(where: { $0.id == challenge.id }) else { return }
+        let key = DayKey.of(date)
+        if data.challenges[i].completedDays.contains(key) {
+            data.challenges[i].completedDays.remove(key)
+        } else {
+            data.challenges[i].completedDays.insert(key)
+        }
+    }
+
+    func abandon(_ challenge: Challenge) {
+        guard let i = data.challenges.firstIndex(where: { $0.id == challenge.id }) else { return }
+        data.challenges[i].failed = true
+    }
+
+    // MARK: Entrenamiento
+
+    var exercises: [Exercise] { ExerciseLibrary.all + data.customExercises }
+
+    func exercise(_ id: String) -> Exercise? {
+        ExerciseLibrary.byID[id] ?? data.customExercises.first { $0.id == id }
+    }
+
+    func upsert(_ template: WorkoutTemplate) {
+        if let i = data.templates.firstIndex(where: { $0.id == template.id }) {
+            data.templates[i] = template
+        } else {
+            data.templates.append(template)
+        }
+    }
+
+    func delete(_ template: WorkoutTemplate) {
+        data.templates.removeAll { $0.id == template.id }
+    }
+
+    func install(_ plan: StarterPlan) {
+        for t in plan.templates {
+            var copy = t
+            copy.id = UUID()
+            copy.exercises = t.exercises.map { var e = $0; e.id = UUID(); return e }
+            data.templates.append(copy)
+        }
+    }
+
+    /// Último registro de un ejercicio, para precargar pesos y repeticiones.
+    func lastLog(for exerciseID: String) -> ExerciseLog? {
+        for s in data.sessions.sorted(by: { $0.start > $1.start }) {
+            if let log = s.exercises.first(where: { $0.exerciseID == exerciseID && $0.sets.contains(where: \.done) }) {
+                return log
+            }
+        }
+        return nil
+    }
+
+    func startWorkout(from template: WorkoutTemplate?) {
+        guard activeSession == nil else { return }
+        let logs: [ExerciseLog] = (template?.exercises ?? []).map { planned in
+            let previous = lastLog(for: planned.exerciseID)?.sets.filter(\.done)
+            let sets = (0..<planned.sets).map { idx -> SetLog in
+                let prev = previous.flatMap { $0.indices.contains(idx) ? $0[idx] : $0.last }
+                return SetLog(reps: planned.reps,
+                              weight: prev?.weight ?? planned.weight,
+                              seconds: planned.seconds)
+            }
+            return ExerciseLog(exerciseID: planned.exerciseID, sets: sets, restSeconds: planned.restSeconds)
+        }
+        activeSession = WorkoutSession(templateID: template?.id, name: template?.name ?? "Entreno libre",
+                                       start: Date(), exercises: logs)
+    }
+
+    func finishWorkout() {
+        guard var s = activeSession else { return }
+        s.end = Date()
+        // Quita series sin completar y ejercicios vacíos.
+        s.exercises = s.exercises.compactMap { log in
+            var l = log
+            l.sets = l.sets.filter(\.done)
+            return l.sets.isEmpty ? nil : l
+        }
+        if !s.exercises.isEmpty { data.sessions.append(s) }
+        activeSession = nil
+    }
+
+    func discardWorkout() {
+        activeSession = nil
+    }
+
+    func delete(_ session: WorkoutSession) {
+        data.sessions.removeAll { $0.id == session.id }
+    }
+
+    /// Mejor marca (1RM estimado, fórmula de Epley) por ejercicio.
+    func personalRecords() -> [PersonalRecord] {
+        var best: [String: (Double, Double, Int, Date)] = [:]
+        for s in data.sessions {
+            for log in s.exercises {
+                for set in log.sets where set.done && set.weight > 0 && set.reps > 0 {
+                    let e1rm = set.weight * (1 + Double(set.reps) / 30)
+                    if e1rm > (best[log.exerciseID]?.0 ?? 0) {
+                        best[log.exerciseID] = (e1rm, set.weight, set.reps, s.start)
+                    }
+                }
+            }
+        }
+        var result: [PersonalRecord] = []
+        for (id, v) in best {
+            if let ex = exercise(id) {
+                result.append(PersonalRecord(exercise: ex, oneRM: v.0, weight: v.1, reps: v.2, date: v.3))
+            }
+        }
+        return result.sorted { $0.oneRM > $1.oneRM }
+    }
+
+    func isPR(exerciseID: String, set: SetLog) -> Bool {
+        guard set.weight > 0, set.reps > 0 else { return false }
+        let e1rm = set.weight * (1 + Double(set.reps) / 30)
+        let previous = data.sessions.flatMap(\.exercises)
+            .filter { $0.exerciseID == exerciseID }
+            .flatMap(\.sets)
+            .map { $0.weight * (1 + Double($0.reps) / 30) }
+            .max() ?? 0
+        return e1rm > previous
+    }
+
+    func workoutsThisWeek() -> Int {
+        let start = Date().startOfWeek
+        return data.sessions.filter { $0.start >= start }.count
+    }
+
+    func workoutStreakWeeks() -> Int {
+        var weeks = 0
+        var start = Date().startOfWeek
+        if !data.sessions.contains(where: { $0.start >= start }) { start = start.adding(days: -7) }
+        while data.sessions.contains(where: { $0.start >= start && $0.start < start.adding(days: 7) }) {
+            weeks += 1
+            start = start.adding(days: -7)
+        }
+        return weeks
+    }
+
+    func addWeight(_ kg: Double, date: Date = Date()) {
+        data.bodyWeights.removeAll { $0.date.isSameDay(date) }
+        data.bodyWeights.append(BodyWeightEntry(date: date, kg: kg))
+        data.bodyWeights.sort { $0.date < $1.date }
+    }
+
+    // MARK: Resumen del día (pantalla Inicio)
+
+    struct DaySummary {
+        var habitsDone: Int
+        var habitsTotal: Int
+        var tasksDone: Int
+        var tasksTotal: Int
+        var water: Int
+        var focus: Int
+        var progress: Double
+        var remaining: Int
+    }
+
+    func summary(for date: Date = Date()) -> DaySummary {
+        let due = data.habits.filter { isHabitDue($0, on: date) }
+        let habitsDone = due.filter { habitValue($0, on: date) >= $0.target }.count
+        let todays = data.reminders.filter { r in
+            if let d = r.dueDate { return d.isSameDay(date) }
+            return r.bucket == .today && date.isSameDay(Date())
+        }
+        let tasksDone = todays.filter(\.isDone).count
+        let workouts = data.templates.filter { $0.weekdays.contains(date.weekday) }
+        let workoutsDone = workouts.filter { t in data.sessions.contains { $0.templateID == t.id && $0.start.isSameDay(date) } }.count
+        let routines = data.routines.filter { $0.isActive && $0.weekdays.contains(date.weekday) }
+        let routinesDone = routines.filter { routineProgress($0, on: date) >= 1 }.count
+        let total = due.count + todays.count + workouts.count + routines.count
+        let done = habitsDone + tasksDone + workoutsDone + routinesDone
+        let d = day(date)
+        return DaySummary(habitsDone: habitsDone, habitsTotal: due.count,
+                          tasksDone: tasksDone, tasksTotal: todays.count,
+                          water: d.water, focus: d.focusMinutes,
+                          progress: total == 0 ? 0 : Double(done) / Double(total),
+                          remaining: total - done)
+    }
+}
+
+struct PersonalRecord: Identifiable {
+    var exercise: Exercise
+    var oneRM: Double
+    var weight: Double
+    var reps: Int
+    var date: Date
+    var id: String { exercise.id }
+}
+
+struct AgendaItem: Identifiable, Hashable {
+    enum Kind { case event, workout, routine, reminder }
+    var id: UUID
+    var title: String
+    var time: Date?
+    var end: Date?
+    var kind: Kind
+    var colorIndex: Int
+    var done = false
+
+    var icon: String {
+        switch kind {
+        case .event: "calendar"
+        case .workout: "dumbbell.fill"
+        case .routine: "repeat"
+        case .reminder: "bell.fill"
+        }
+    }
+}

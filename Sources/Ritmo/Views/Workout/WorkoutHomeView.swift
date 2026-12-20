@@ -1,0 +1,458 @@
+import SwiftUI
+import Charts
+
+/// Sección de entrenamiento. Adapta las ideas de openGym — rutinas semanales,
+/// entreno guiado, registro de series, temporizador de descanso, marcas personales,
+/// mapa de actividad y peso corporal — a la interfaz de Ritmo.
+struct WorkoutHomeView: View {
+    @EnvironmentObject var store: AppStore
+    @State private var editingTemplate: WorkoutTemplate?
+    @State private var creatingTemplate = false
+    @State private var showPlans = false
+    @State private var showLibrary = false
+    @State private var showActive = false
+    @State private var showWeight = false
+    @State private var openSession: WorkoutSession?
+
+    private var todays: [WorkoutTemplate] {
+        store.data.templates.filter { $0.weekdays.contains(Date().weekday) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    header
+                    statsRow
+                    todayCard
+                    templatesSection
+                    ActivityHeatmap()
+                    progressSection
+                    historySection
+                }
+                .padding(.horizontal, Theme.padding)
+                .padding(.top, 8)
+                .padding(.bottom, 30)
+            }
+            .scrollIndicators(.hidden)
+            .background(Theme.background)
+            .sheet(item: $editingTemplate) { TemplateEditor(template: $0) }
+            .sheet(isPresented: $creatingTemplate) { TemplateEditor(template: nil) }
+            .sheet(isPresented: $showPlans) { StarterPlansSheet() }
+            .sheet(isPresented: $showWeight) { BodyWeightSheet() }
+            .sheet(item: $openSession) { SessionDetailView(session: $0) }
+            .navigationDestination(isPresented: $showLibrary) { ExerciseLibraryView() }
+            .fullScreenCover(isPresented: $showActive) { ActiveWorkoutView() }
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .bottom) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Entreno")
+                    .font(.system(size: 34, weight: .bold, design: .rounded))
+                Text("Planifica, entrena y mide tu progreso.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            Spacer()
+            Button { showLibrary = true } label: {
+                Image(systemName: "books.vertical")
+                    .frame(width: 38, height: 38)
+                    .background(Circle().fill(Color.white.opacity(0.08)))
+            }
+            .foregroundStyle(.white)
+        }
+    }
+
+    private var statsRow: some View {
+        let lastWeight = store.data.bodyWeights.last
+        return HStack(spacing: 10) {
+            StatTile(value: "\(store.workoutsThisWeek())", label: "esta semana", icon: "calendar") {}
+            StatTile(value: "\(store.workoutStreakWeeks())", label: "semanas seguidas", icon: "flame") {}
+            StatTile(value: lastWeight.map { String(format: "%.1f", $0.kg) } ?? "—", label: "kg", icon: "scalemass") {
+                showWeight = true
+            }
+        }
+    }
+
+    private var todayCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text(todays.isEmpty ? "Hoy: descanso o entreno libre" : "Toca hoy")
+                    .font(.headline)
+                Spacer()
+                Text(Date().formatted("EEEEd").capitalized)
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            ForEach(todays) { t in
+                let done = store.data.sessions.contains { $0.templateID == t.id && $0.start.isSameDay(Date()) }
+                HStack {
+                    Text(t.emoji).font(.title)
+                    VStack(alignment: .leading) {
+                        Text(t.name).font(.title3.weight(.semibold))
+                        Text("\(t.exercises.count) ejercicios · \(t.exercises.reduce(0) { $0 + $1.sets }) series")
+                            .font(.caption).foregroundStyle(Theme.textSecondary)
+                    }
+                    Spacer()
+                    if done {
+                        Image(systemName: "checkmark.circle.fill").font(.title).foregroundStyle(Theme.workout)
+                    }
+                }
+            }
+            PrimaryButton(
+                title: store.activeSession != nil ? "Continuar entreno" : (todays.first.map { "Empezar \($0.name)" } ?? "Entreno libre"),
+                systemImage: "play.fill",
+                tint: Theme.workout
+            ) {
+                if store.activeSession == nil { store.startWorkout(from: todays.first) }
+                showActive = true
+            }
+        }
+        .foregroundStyle(.white)
+        .card()
+    }
+
+    private var templatesSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "Mis rutinas", trailing: "Nueva") { creatingTemplate = true }
+            if store.data.templates.isEmpty {
+                Button { showPlans = true } label: {
+                    DashedEmptyState(text: "Aún no tienes rutinas.\nElige un plan de inicio o crea la tuya.", height: 130)
+                }
+                .buttonStyle(.plain)
+            } else {
+                ForEach(store.data.templates) { t in
+                    TemplateCard(template: t,
+                                 onStart: {
+                                     if store.activeSession == nil { store.startWorkout(from: t) }
+                                     showActive = true
+                                 },
+                                 onEdit: { editingTemplate = t })
+                }
+            }
+            Button { showPlans = true } label: {
+                Label("Planes de inicio", systemImage: "sparkles")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(Capsule().strokeBorder(Color.white.opacity(0.2)))
+            }
+            .foregroundStyle(.white)
+        }
+    }
+
+    @ViewBuilder
+    private var progressSection: some View {
+        let prs = store.personalRecords()
+        let weights = store.data.bodyWeights.suffix(60)
+        if !prs.isEmpty || !weights.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeader(title: "Progreso")
+                if weights.count >= 2 {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Peso corporal").font(.headline)
+                            Spacer()
+                            Button("Registrar") { showWeight = true }.font(.caption.weight(.semibold))
+                        }
+                        Chart(Array(weights)) { entry in
+                            LineMark(x: .value("Fecha", entry.date), y: .value("kg", entry.kg))
+                                .interpolationMethod(.catmullRom)
+                                .foregroundStyle(Theme.workout)
+                            PointMark(x: .value("Fecha", entry.date), y: .value("kg", entry.kg))
+                                .foregroundStyle(Theme.workout)
+                                .symbolSize(18)
+                        }
+                        .chartYScale(domain: .automatic(includesZero: false))
+                        .frame(height: 140)
+                    }
+                    .card()
+                }
+                if !prs.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label("Marcas personales", systemImage: "trophy.fill")
+                            .font(.headline)
+                            .foregroundStyle(Theme.reminder)
+                        ForEach(prs.prefix(6)) { pr in
+                            HStack {
+                                Text(pr.exercise.name).font(.subheadline)
+                                Spacer()
+                                VStack(alignment: .trailing, spacing: 0) {
+                                    Text("\(pr.weight.clean) kg × \(pr.reps)").font(.subheadline.weight(.semibold))
+                                    Text("1RM est. \(Int(pr.oneRM)) kg").font(.caption2).foregroundStyle(Theme.textSecondary)
+                                }
+                            }
+                        }
+                    }
+                    .card()
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var historySection: some View {
+        let sessions = store.data.sessions.sorted { $0.start > $1.start }
+        if !sessions.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeader(title: "Historial")
+                VStack(spacing: 0) {
+                    ForEach(sessions.prefix(15)) { s in
+                        Button { openSession = s } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(s.name).font(.subheadline.weight(.semibold))
+                                    Text(s.start.formatted("EEEdMMM").capitalized)
+                                        .font(.caption).foregroundStyle(Theme.textSecondary)
+                                }
+                                Spacer()
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    Text(s.duration.clock).font(.caption.monospacedDigit())
+                                    Text("\(Int(s.volume)) kg · \(s.completedSets) series")
+                                        .font(.caption2).foregroundStyle(Theme.textSecondary)
+                                }
+                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.textTertiary)
+                            }
+                            .foregroundStyle(.white)
+                            .padding(12)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .card(padding: 4)
+            }
+        }
+    }
+}
+
+extension Double {
+    /// 80 → "80", 82.5 → "82.5"
+    var clean: String {
+        truncatingRemainder(dividingBy: 1) == 0 ? String(Int(self)) : String(format: "%.1f", self)
+    }
+}
+
+struct TemplateCard: View {
+    @EnvironmentObject var store: AppStore
+    let template: WorkoutTemplate
+    var onStart: () -> Void
+    var onEdit: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top) {
+                Text(template.emoji).font(.largeTitle)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(template.name).font(.title3.weight(.semibold))
+                    Text(template.weekdays.isEmpty ? "Sin día fijo" :
+                            Weekdays.ordered.filter { template.weekdays.contains($0) }.map(Weekdays.name).joined(separator: " · "))
+                        .font(.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                Spacer()
+                Button(action: onEdit) {
+                    Image(systemName: "ellipsis")
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(Color.white.opacity(0.08)))
+                }
+                .buttonStyle(.plain)
+            }
+            Text(template.exercises.compactMap { store.exercise($0.exerciseID)?.name }.joined(separator: ", "))
+                .font(.caption)
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(2)
+            Button(action: onStart) {
+                Label("Empezar", systemImage: "play.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 16).padding(.vertical, 9)
+                    .background(Capsule().fill(Theme.workout))
+            }
+            .pressable()
+        }
+        .foregroundStyle(.white)
+        .card()
+    }
+}
+
+/// Mapa de actividad de entreno de las últimas 18 semanas.
+struct ActivityHeatmap: View {
+    @EnvironmentObject var store: AppStore
+    private let weeks = 18
+
+    var body: some View {
+        let start = Date().startOfWeek.adding(days: -7 * (weeks - 1))
+        let byDay = Dictionary(grouping: store.data.sessions) { DayKey.of($0.start) }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Actividad").font(.headline)
+                Spacer()
+                Text("\(store.data.sessions.count) entrenos").font(.caption).foregroundStyle(Theme.textSecondary)
+            }
+            HStack(alignment: .top, spacing: 3) {
+                ForEach(0..<weeks, id: \.self) { w in
+                    VStack(spacing: 3) {
+                        ForEach(0..<7, id: \.self) { d in
+                            let day = start.adding(days: w * 7 + d)
+                            let count = byDay[DayKey.of(day)]?.count ?? 0
+                            RoundedRectangle(cornerRadius: 3)
+                                .fill(day > Date() ? Color.white.opacity(0.02) :
+                                        (count == 0 ? Color.white.opacity(0.07) : Theme.workout.opacity(min(1, 0.45 + 0.3 * Double(count)))))
+                                .frame(width: 14, height: 14)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .card()
+    }
+}
+
+// MARK: - Planes de inicio
+
+struct StarterPlansSheet: View {
+    @EnvironmentObject var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 14) {
+                    ForEach(StarterPlans.all) { plan in
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text(plan.name).font(.title3.weight(.semibold))
+                                Spacer()
+                                Text("\(plan.minutes) min").font(.caption).foregroundStyle(Theme.textSecondary)
+                            }
+                            HStack(spacing: 6) {
+                                Chip(title: plan.level)
+                                Chip(title: "\(Set(plan.templates.flatMap(\.weekdays)).count) días/semana")
+                            }
+                            Text(plan.summary).font(.subheadline).foregroundStyle(Theme.textSecondary)
+                            ForEach(plan.templates) { t in
+                                Text("\(t.emoji) \(t.name): " + t.exercises.compactMap { ExerciseLibrary.byID[$0.exerciseID]?.name }.joined(separator: ", "))
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.textTertiary)
+                            }
+                            PrimaryButton(title: "Añadir plan", systemImage: "plus", tint: Theme.workout) {
+                                store.install(plan)
+                                dismiss()
+                            }
+                        }
+                        .foregroundStyle(.white)
+                        .card()
+                    }
+                }
+                .padding(20)
+            }
+            .background(Theme.background)
+            .navigationTitle("Planes de inicio")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { dismiss() } } }
+        }
+    }
+}
+
+// MARK: - Peso corporal
+
+struct BodyWeightSheet: View {
+    @EnvironmentObject var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var kg: Double = 70
+    @State private var date = Date()
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack {
+                        Text("Peso")
+                        Spacer()
+                        TextField("kg", value: $kg, format: .number.precision(.fractionLength(0...1)))
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 90)
+                        Text("kg").foregroundStyle(Theme.textSecondary)
+                    }
+                    Stepper("Ajustar ±0,1", onIncrement: { kg += 0.1 }, onDecrement: { kg -= 0.1 })
+                    DatePicker("Fecha", selection: $date, in: ...Date(), displayedComponents: .date)
+                }
+                Section("Registros") {
+                    ForEach(store.data.bodyWeights.reversed()) { e in
+                        LabeledContent(e.date.formatted("dMMMyyyy"), value: "\(e.kg.clean) kg")
+                    }
+                    .onDelete { idx in
+                        let reversed = Array(store.data.bodyWeights.reversed())
+                        let ids = idx.map { reversed[$0].id }
+                        store.data.bodyWeights.removeAll { ids.contains($0.id) }
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.background)
+            .navigationTitle("Peso corporal")
+            .navigationBarTitleDisplayMode(.inline)
+            .onAppear { kg = store.data.bodyWeights.last?.kg ?? 70 }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Guardar") {
+                        store.addWeight((kg * 10).rounded() / 10, date: date)
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+// MARK: - Detalle de sesión
+
+struct SessionDetailView: View {
+    @EnvironmentObject var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    let session: WorkoutSession
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    LabeledContent("Fecha", value: session.start.formatted("EEEEdMMMMyyyyHHmm").capitalized)
+                    LabeledContent("Duración", value: session.duration.clock)
+                    LabeledContent("Volumen", value: "\(Int(session.volume)) kg")
+                    LabeledContent("Series", value: "\(session.completedSets)")
+                }
+                ForEach(session.exercises) { log in
+                    Section(store.exercise(log.exerciseID)?.name ?? log.exerciseID) {
+                        ForEach(Array(log.sets.enumerated()), id: \.offset) { i, set in
+                            HStack {
+                                Text("\(i + 1)").foregroundStyle(Theme.textSecondary).frame(width: 24)
+                                if store.exercise(log.exerciseID)?.mode == .time {
+                                    Text("\(set.seconds) s")
+                                } else {
+                                    Text("\(set.weight.clean) kg × \(set.reps)")
+                                }
+                            }
+                        }
+                    }
+                }
+                Section {
+                    Button("Eliminar entreno", role: .destructive) {
+                        store.delete(session)
+                        dismiss()
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.background)
+            .navigationTitle(session.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { dismiss() } } }
+        }
+    }
+}
