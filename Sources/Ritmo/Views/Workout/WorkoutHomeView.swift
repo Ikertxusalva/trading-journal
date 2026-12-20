@@ -77,7 +77,7 @@ struct WorkoutHomeView: View {
                 Text(todays.isEmpty ? "Hoy: descanso o entreno libre" : "Toca hoy")
                     .font(.headline)
                 Spacer()
-                Text(Date().formatted("EEEEd").capitalized)
+                Text(Date().formatted("EEEEd").sentenceCased)
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -228,7 +228,7 @@ struct WorkoutHomeView: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(s.name).font(.subheadline.weight(.semibold))
-                                    Text(s.start.formatted("EEEdMMM").capitalized)
+                                    Text(s.start.formatted("EEEdMMM").sentenceCased)
                                         .font(.caption).foregroundStyle(Theme.textSecondary)
                                 }
                                 Spacer()
@@ -267,7 +267,10 @@ struct TemplateCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top) {
-                Text(template.emoji).font(.largeTitle)
+                Text(template.emoji)
+                    .font(.system(size: 26))
+                    .frame(width: 48, height: 48)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.workout.opacity(0.15)))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(template.name).font(.title3.weight(.semibold))
                     Text(template.weekdays.isEmpty ? "Sin día fijo" :
@@ -446,7 +449,7 @@ struct SessionDetailView: View {
         NavigationStack {
             List {
                 Section {
-                    LabeledContent("Fecha", value: session.start.formatted("EEEEdMMMMyyyyHHmm").capitalized)
+                    LabeledContent("Fecha", value: session.start.formatted("EEEEdMMMMyyyyHHmm").sentenceCased)
                     LabeledContent("Duración", value: session.duration.clock)
                     LabeledContent("Volumen", value: "\(Int(session.volume)) kg")
                     LabeledContent("Series", value: "\(session.completedSets)")

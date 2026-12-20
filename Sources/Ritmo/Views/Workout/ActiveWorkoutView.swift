@@ -235,7 +235,7 @@ struct ExerciseLogCard: View {
                 HStack {
                     Text(set.wrappedValue.isWarmup ? "C" : "\(si + 1)")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(set.wrappedValue.isWarmup ? Theme.reminder : .white)
+                        .foregroundStyle(set.wrappedValue.isWarmup ? Theme.reminder : Theme.textPrimary)
                         .frame(width: 40, alignment: .leading)
                         .onTapGesture { set.wrappedValue.isWarmup.toggle() }
                     Text(prev.map { isTime ? "\($0.seconds) s" : "\($0.weight.clean)×\($0.reps)" } ?? "—")

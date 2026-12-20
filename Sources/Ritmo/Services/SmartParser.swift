@@ -22,7 +22,7 @@ struct SmartParse: Equatable {
         if let date {
             if date.isSameDay(Date()) { parts.append("Hoy") }
             else if date.isSameDay(Date().adding(days: 1)) { parts.append("Mañana") }
-            else { parts.append(date.formatted("EEEdMMM").capitalized) }
+            else { parts.append(date.formatted("EEEdMMM").sentenceCased) }
             if hasTime { parts.append(date.timeString) }
         }
         if kind == .event && hasTime {

@@ -100,11 +100,11 @@ struct CalendarScreen: View {
 
     private var title: String {
         switch mode {
-        case .month: return anchor.formatted("MMMMyyyy").capitalized
+        case .month: return anchor.formatted("MMMMyyyy").sentenceCased
         case .week:
             let s = anchor.startOfWeek, e = s.adding(days: 6)
             return "\(s.formatted("dMMM")) – \(e.formatted("dMMMyyyy"))"
-        case .day: return anchor.formatted("EEEEdMMMM").capitalized
+        case .day: return anchor.formatted("EEEEdMMMM").sentenceCased
         }
     }
 
@@ -138,7 +138,7 @@ struct CalendarScreen: View {
 
     private func dayList(_ date: Date) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(date.formatted("EEEEdMMMM").capitalized)
+            Text(date.formatted("EEEEdMMMM").sentenceCased)
                 .font(.headline)
                 .foregroundStyle(Theme.textSecondary)
             let items = store.agenda(on: date)
@@ -170,7 +170,7 @@ struct CalendarScreen: View {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(day.formatted("d"))
                             .font(.system(size: 28, weight: .semibold, design: .rounded))
-                        Text(day.formatted("EEE").capitalized)
+                        Text(day.formatted("EEE").sentenceCased)
                             .foregroundStyle(Theme.textSecondary)
                         if day.isSameDay(Date()) {
                             Text("Hoy").font(.caption.weight(.bold))

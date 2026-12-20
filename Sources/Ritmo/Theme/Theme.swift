@@ -280,7 +280,9 @@ struct Chip: View {
             if let systemImage {
                 Image(systemName: systemImage).font(.caption2.weight(.semibold))
             }
-            Text(title).font(.caption.weight(.semibold))
+            if !title.isEmpty {
+                Text(title).font(.caption.weight(.semibold))
+            }
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 7)

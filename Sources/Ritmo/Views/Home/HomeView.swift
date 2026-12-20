@@ -65,7 +65,7 @@ struct HomeView: View {
     private var topBar: some View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(Date().formatted("EEEEdMMMM").capitalized)
+                Text(Date().formatted("EEEEdMMMM").sentenceCased)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Theme.textSecondary)
                 Text(greeting)
@@ -135,7 +135,7 @@ struct HomeView: View {
                 .frame(width: 92, height: 92)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(isToday ? "Hoy, hasta ahora" : selectedDate.formatted("EEEEd").capitalized)
+                    Text(isToday ? "Hoy, hasta ahora" : selectedDate.formatted("EEEEd").sentenceCased)
                         .font(Theme.Font.headline)
                     Text(s.remaining == 0
                          ? (s.progress > 0 ? "Todo hecho. Buen trabajo. ✨" : "Nada pendiente.")
@@ -268,7 +268,7 @@ struct DateHeaderCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                Text(Date().startOfWeek.adding(days: weekOffset * 7).formatted("MMMMyyyy").capitalized)
+                Text(Date().startOfWeek.adding(days: weekOffset * 7).formatted("MMMMyyyy").sentenceCased)
                     .font(Theme.Font.headline)
                 Spacer()
                 if !selectedDate.isSameDay(Date()) || weekOffset != 0 {
@@ -289,7 +289,7 @@ struct DateHeaderCard: View {
                         withAnimation(.snappy) { selectedDate = day }
                     } label: {
                         VStack(spacing: 5) {
-                            Text(day.formatted("EEE").prefix(3).capitalized)
+                            Text(day.formatted("EEE").prefix(3).sentenceCased)
                                 .font(.system(size: 11, weight: .medium))
                                 .opacity(0.7)
                             Text(day.formatted("d"))

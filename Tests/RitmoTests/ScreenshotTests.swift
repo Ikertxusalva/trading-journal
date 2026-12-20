@@ -83,6 +83,7 @@ final class ScreenshotTests: XCTestCase {
         for scheme in [UIUserInterfaceStyle.dark, .light] {
             let root = view
                 .environmentObject(store)
+                .tint(Theme.inverse)
                 .preferredColorScheme(scheme == .dark ? .dark : .light)
             let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: height))
             window.overrideUserInterfaceStyle = scheme

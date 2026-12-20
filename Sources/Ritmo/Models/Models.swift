@@ -335,6 +335,11 @@ extension Calendar {
     }
 }
 
+extension String {
+    /// "diciembre de 2026" → "Diciembre de 2026" (a diferencia de .capitalized)
+    var sentenceCased: String { prefix(1).uppercased() + dropFirst() }
+}
+
 extension Date {
     var startOfDay: Date { Calendar.app.startOfDay(for: self) }
 

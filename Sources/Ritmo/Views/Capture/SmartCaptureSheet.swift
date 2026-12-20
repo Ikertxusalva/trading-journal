@@ -55,7 +55,7 @@ struct SmartCaptureSheet: View {
                                 text = ex
                             } label: {
                                 HStack {
-                                    Image(systemName: "text.cursor").foregroundStyle(Theme.textTertiary)
+                                    Image(systemName: "arrow.turn.down.right").foregroundStyle(Theme.textTertiary)
                                     Text(ex).foregroundStyle(Theme.textPrimary)
                                     Spacer()
                                 }

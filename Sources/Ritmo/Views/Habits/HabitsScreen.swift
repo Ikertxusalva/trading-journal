@@ -97,9 +97,10 @@ struct BigActionCard: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 18) {
                 Image(systemName: icon)
-                    .font(.system(size: 28, weight: .light))
+                    .font(.system(size: 26, weight: .light))
+                    .frame(height: 30, alignment: .leading)
                 Text(title)
-                    .font(.system(size: 21, weight: .semibold, design: .rounded))
+                    .font(.system(size: 19, weight: .semibold, design: .rounded))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
@@ -185,7 +186,7 @@ struct RoutineCard: View {
                 Spacer()
                 Image(systemName: progress >= 1 ? "checkmark.circle.fill" : "play.circle.fill")
                     .font(.system(size: 30))
-                    .foregroundStyle(progress >= 1 ? Theme.accent : .white)
+                    .foregroundStyle(progress >= 1 ? Theme.accent : Theme.textPrimary)
             }
             .foregroundStyle(Theme.textPrimary)
             .card(padding: 16)

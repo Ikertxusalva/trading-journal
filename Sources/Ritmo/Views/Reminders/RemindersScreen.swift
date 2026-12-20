@@ -247,6 +247,17 @@ struct SortCard: View {
             }
             .contentShape(Rectangle())
             .onTapGesture(perform: onEdit)
+            ViewThatFits(in: .horizontal) {
+                sortChips(compact: false)
+                sortChips(compact: true)
+            }
+        }
+        .foregroundStyle(Theme.textPrimary)
+        .card(padding: 14, radius: 18)
+    }
+
+    @ViewBuilder
+    private func sortChips(compact: Bool) -> some View {
             HStack(spacing: 6) {
                 Button { withAnimation(.spring) { store.move(item, to: .today) } } label: {
                     Chip(title: "Hoy", systemImage: "sun.max")
@@ -262,13 +273,13 @@ struct SortCard: View {
                     r.priority.toggle()
                     store.upsert(r)
                 } label: {
-                    Chip(title: "Importante", systemImage: "flag", selected: item.priority, tint: Theme.reminder)
+                    Chip(title: compact ? "" : "Importante", systemImage: item.priority ? "flag.fill" : "flag", selected: item.priority, tint: Theme.reminder)
+                        .accessibilityLabel("Importante")
                 }
             }
             .buttonStyle(.plain)
-        }
-        .foregroundStyle(Theme.textPrimary)
-        .card(padding: 14, radius: 18)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
     }
 }
 
