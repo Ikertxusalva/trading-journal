@@ -283,6 +283,8 @@ struct WorkoutSession: Identifiable, Codable, Hashable {
     var end: Date?
     var exercises: [ExerciseLog]
     var rating: Int? = nil
+    /// Copia en la app Salud: nil = no se pidió, false = pendiente, true = guardado.
+    var savedToHealth: Bool? = nil
 
     var volume: Double {
         exercises.flatMap(\.sets).filter(\.done).reduce(0) { $0 + Double($1.reps) * $1.weight }
@@ -291,6 +293,10 @@ struct WorkoutSession: Identifiable, Codable, Hashable {
     var completedSets: Int {
         exercises.flatMap(\.sets).filter(\.done).count
     }
+
+    /// Sufijo de los entrenos en versión suave (día de preparación baja).
+    static let lightSuffix = " · suave"
+    var isLight: Bool { name.hasSuffix(Self.lightSuffix) }
 
     var duration: TimeInterval {
         (end ?? Date()).timeIntervalSince(start)

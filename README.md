@@ -17,6 +17,14 @@ Sistema visual propio (`Sources/Ritmo/Theme/Theme.swift`), inspirado en interfac
 - **Cifras protagonistas** con decimales pequeños, **etiquetas monoespaciadas** en mayúsculas para metadatos, titulares con tracking negativo y degradado.
 - **Barras segmentadas** de progreso, puntos de estado y una **trama de puntos** sutil en las cabeceras.
 
+## Entrenos en Apple Health y aviso de preparación baja
+
+- **Guardar entrenos en Salud**: con Salud conectada, cada entreno que terminas se guarda en la app Salud como «Fuerza tradicional» (inicio, fin y duración), así cuenta en tus anillos y en tu historial. Se activa o desactiva en *Salud → Guardar entrenos en Salud*. Si alguno no se puede guardar, se reintenta durante 7 días cada vez que Life OS lee Salud.
+- **Preparación baja**: si tu preparación de hoy está por debajo de 60, al empezar un entreno Life OS te pregunta si prefieres la **versión suave**: un 10 % menos de peso (redondeado a tu incremento) y una serie menos en los ejercicios que tienen más de dos. El entreno queda como «… · suave» y, mientras dura, no te propone subir peso.
+- Requiere el permiso de escritura de Salud (iOS lo pide junto con el de lectura). Con un Apple ID gratuito depende de que la firma incluya HealthKit, igual que la lectura.
+
+Código: `Store/AppStore+Training.swift`, `HealthService.saveWorkout` y el diálogo en `Views/Workout/WorkoutHomeView.swift`. Las pruebas están en la sección «Salud» del diagnóstico.
+
 ## Revisión semanal en Inicio
 
 - El **fin de semana y el lunes** aparece en Inicio la tarjeta *Revisa tu semana*. En dos minutos ves cómo fue la semana frente a la anterior: hábitos cumplidos, entrenos frente a tu objetivo, sueño medio, tiempo de móvil, minutos de foco y recordatorios hechos, más el detalle de cada hábito.

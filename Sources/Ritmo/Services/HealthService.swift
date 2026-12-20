@@ -3,9 +3,10 @@ import Foundation
 import HealthKit
 #endif
 
-/// Lectura de datos de la app Salud (HealthKit). Solo lectura: Ritmo no
-/// escribe nada en Salud. Necesita el entitlement `com.apple.developer.healthkit`
-/// y las claves NSHealthShareUsageDescription del Info.plist.
+/// Datos de la app Salud (HealthKit). Lee sueño, pulso, VFC, pasos… y, si el
+/// usuario lo permite, escribe los entrenos terminados (solo entrenos).
+/// Necesita el entitlement `com.apple.developer.healthkit` y las claves
+/// NSHealthShareUsageDescription y NSHealthUpdateUsageDescription del Info.plist.
 @MainActor
 enum HealthService {
     static var isAvailable: Bool {
@@ -29,18 +30,57 @@ enum HealthService {
     }
     #endif
 
-    /// Pide permiso de lectura. Devuelve nil si va bien o un mensaje si no.
-    static func requestAuthorization() async -> String? {
+    /// Pide permiso de lectura (y de escritura de entrenos si `writeWorkouts`).
+    /// Devuelve nil si va bien o un mensaje si no.
+    static func requestAuthorization(writeWorkouts: Bool = false) async -> String? {
         #if canImport(HealthKit)
         guard isAvailable else { return "Este dispositivo no tiene la app Salud." }
         do {
-            try await store.requestAuthorization(toShare: [], read: readTypes)
+            let share: Set<HKSampleType> = writeWorkouts ? [HKObjectType.workoutType()] : []
+            try await store.requestAuthorization(toShare: share, read: readTypes)
             return nil
         } catch {
             return "No se pudo pedir acceso a Salud. Si instalaste Life OS con una cuenta gratuita, puede que la firma no incluya el permiso de HealthKit. (\(error.localizedDescription))"
         }
         #else
         return "La app Salud no está disponible."
+        #endif
+    }
+
+    /// ¿Ha permitido el usuario que Life OS escriba entrenos en Salud?
+    static var canWriteWorkouts: Bool {
+        #if canImport(HealthKit)
+        return isAvailable && store.authorizationStatus(for: HKObjectType.workoutType()) == .sharingAuthorized
+        #else
+        return false
+        #endif
+    }
+
+    /// Guarda un entreno terminado como «Entrenamiento de fuerza tradicional».
+    /// Devuelve true si quedó guardado.
+    static func saveWorkout(_ session: WorkoutSession) async -> Bool {
+        #if canImport(HealthKit)
+        guard canWriteWorkouts, let end = session.end, end > session.start else { return false }
+        let config = HKWorkoutConfiguration()
+        config.activityType = .traditionalStrengthTraining
+        config.locationType = .indoor
+        let builder = HKWorkoutBuilder(healthStore: store, configuration: config, device: .local())
+        do {
+            try await builder.beginCollection(at: session.start)
+            try await builder.addMetadata([
+                HKMetadataKeyExternalUUID: session.id.uuidString,
+                HKMetadataKeyIndoorWorkout: true,
+                "LifeOSNombre": session.name,
+                "LifeOSSeries": session.completedSets,
+                "LifeOSVolumenKg": Int(session.volume),
+            ])
+            try await builder.endCollection(at: end)
+            return try await builder.finishWorkout() != nil
+        } catch {
+            return false
+        }
+        #else
+        return false
         #endif
     }
 

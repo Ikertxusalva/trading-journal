@@ -607,6 +607,82 @@ enum Diagnostics {
         let empty = fresh()
         r.equal(empty.report(.week).metricName, "Minutos de entreno al día",
                 "Sin datos de Salud el informe muestra minutos de entreno")
+
+        trainingWithHealth(r, good: good, bad: bad)
+    }
+
+    /// Aviso de preparación baja, versión suave y copia de entrenos en Salud.
+    private static func trainingWithHealth(_ r: DiagnosticRecorder, good: HealthSnapshot, bad: HealthSnapshot) {
+        let s = fresh()
+        r.expect(s.lowReadinessToday() == nil, "Sin datos de Salud no hay aviso de preparación baja")
+        s.data.health = good
+        r.expect(s.lowReadinessToday() == nil, "Con buena preparación no hay aviso")
+        s.data.health = bad
+        r.expect(s.lowReadinessToday().map { $0 < 60 } == true, "Con preparación baja aparece el aviso")
+
+        // Versión suave
+        let warm = SetLog(reps: 10, weight: 40, isWarmup: true)
+        let heavy = ExerciseLog(exerciseID: "x", sets: [warm] + (0..<4).map { _ in SetLog(reps: 8, weight: 100) })
+        let small = ExerciseLog(exerciseID: "y", sets: (0..<2).map { _ in SetLog(reps: 12, weight: 2.5) })
+        let mid = ExerciseLog(exerciseID: "z", sets: (0..<3).map { _ in SetLog(reps: 10, weight: 20) })
+        let light = AppStore.lightened([heavy, small, mid], increment: 2.5)
+        r.equal(light[0].sets.filter { !$0.isWarmup }.count, 3, "Versión suave: 4 series de trabajo pasan a 3")
+        r.equal(light[0].sets.first?.weight, 40, "Versión suave: el calentamiento no cambia")
+        r.equal(light[0].sets.last?.weight, 90, "Versión suave: 100 kg pasan a 90 kg")
+        r.equal(light[2].sets.first?.weight, 17.5, "Versión suave: 20 kg pasan a 17,5 kg (múltiplo del incremento)")
+        r.equal(light[1].sets.count, 2, "Versión suave: con 2 series no se quita ninguna")
+        r.equal(light[1].sets.first?.weight, 2.5, "Versión suave: un peso que no se puede bajar se deja igual")
+
+        guard let plan = StarterPlans.all.first else { return }
+        s.install(plan)
+        let t = s.data.templates.first
+        s.startWorkout(from: t, lighter: true)
+        r.expect(s.activeSession?.isLight == true, "El entreno suave se nombra «… · suave»")
+        if var a = s.activeSession, !a.exercises.isEmpty {
+            a.exercises[0].sets[0].done = true
+            s.activeSession = a
+        }
+        s.finishWorkout()
+        s.repeatLastWorkout()
+        r.equal(s.activeSession?.name, t?.name, "Repetir un entreno suave en versión normal recupera su nombre")
+        s.discardWorkout()
+
+        // Copia en Salud (en modo memoria nunca se escribe en la app Salud real)
+        func finishOne(_ store: AppStore) {
+            store.startWorkout(from: t)
+            if var a = store.activeSession, !a.exercises.isEmpty {
+                a.exercises[0].sets[0].done = true
+                store.activeSession = a
+            }
+            store.finishWorkout()
+        }
+        let off = fresh()
+        off.install(plan)
+        finishOne(off)
+        r.expect(off.data.sessions.last.map { $0.savedToHealth == nil } == true,
+                 "Sin Salud conectada el entreno no queda pendiente de copiar")
+        let on = fresh()
+        on.install(plan)
+        on.data.healthLinked = true
+        finishOne(on)
+        r.equal(on.data.sessions.last?.savedToHealth, false, "Con Salud conectada el entreno queda pendiente de copiar")
+        r.equal(on.workoutsPendingHealth().count, 1, "Hay 1 entreno pendiente de copiar en Salud")
+        r.equal(on.workoutsPendingHealth(now: Date().adding(days: 8)).count, 0,
+                "Los pendientes de más de 7 días ya no se reintentan")
+        on.data.saveWorkoutsToHealth = false
+        finishOne(on)
+        r.expect(on.data.sessions.last.map { $0.savedToHealth == nil } == true,
+                 "Con la opción apagada el entreno no se copia en Salud")
+
+        // Los entrenos guardados antes de esta versión se siguen leyendo.
+        if let session = on.data.sessions.first,
+           let json = try? JSONEncoder().encode(session),
+           var dict = try? JSONSerialization.jsonObject(with: json) as? [String: Any] {
+            dict.removeValue(forKey: "savedToHealth")
+            let old = try? JSONSerialization.data(withJSONObject: dict)
+            let decoded = old.flatMap { try? JSONDecoder().decode(WorkoutSession.self, from: $0) }
+            r.expect(decoded != nil && decoded?.savedToHealth == nil, "Un entreno guardado sin el campo de Salud se sigue leyendo")
+        }
     }
 
     // MARK: DetoxM

@@ -51,6 +51,8 @@ struct AppData: Codable {
     // v3: Salud
     var health: HealthSnapshot? = nil
     var healthLinked = false
+    /// Guardar cada entreno terminado en la app Salud.
+    var saveWorkoutsToHealth = true
     var stepGoal = 8000
     var weeklyWorkoutGoal = 4
     // v3.2: revisión semanal (clave = DayKey del lunes de la semana)
@@ -62,7 +64,7 @@ struct AppData: Codable {
         case userName, events, reminders, habits, routines, challenges, templates, sessions, bodyWeights
         case customExercises, days, waterGoal, focusGoal, seeded, appearance, onboarded, weightIncrement, hapticsEnabled
         case usage, appCategories, detoxSessions, dailyLimitMinutes, screenTimeLinked
-        case health, healthLinked, stepGoal, weeklyWorkoutGoal
+        case health, healthLinked, saveWorkoutsToHealth, stepGoal, weeklyWorkoutGoal
         case weeks
     }
 
@@ -97,6 +99,7 @@ struct AppData: Codable {
         screenTimeLinked = v(.screenTimeLinked, false)
         health = v(.health, nil)
         healthLinked = v(.healthLinked, false)
+        saveWorkoutsToHealth = v(.saveWorkoutsToHealth, true)
         stepGoal = v(.stepGoal, 8000)
         weeklyWorkoutGoal = v(.weeklyWorkoutGoal, 4)
         weeks = v(.weeks, [:])
@@ -636,9 +639,10 @@ final class AppStore: ObservableObject {
         return nil
     }
 
-    func startWorkout(from template: WorkoutTemplate?) {
+    /// `lighter`: versión suave para días de preparación baja (ver `AppStore+Training`).
+    func startWorkout(from template: WorkoutTemplate?, lighter: Bool = false) {
         guard activeSession == nil else { return }
-        let logs: [ExerciseLog] = (template?.exercises ?? []).map { planned in
+        var logs: [ExerciseLog] = (template?.exercises ?? []).map { planned in
             let previous = lastLog(for: planned.exerciseID)?.sets.filter(\.done)
             let sets = (0..<planned.sets).map { idx -> SetLog in
                 let prev = previous.flatMap { $0.indices.contains(idx) ? $0[idx] : $0.last }
@@ -649,7 +653,9 @@ final class AppStore: ObservableObject {
             }
             return ExerciseLog(exerciseID: planned.exerciseID, sets: sets, restSeconds: planned.restSeconds)
         }
-        activeSession = WorkoutSession(templateID: template?.id, name: template?.name ?? "Entreno libre",
+        if lighter { logs = Self.lightened(logs, increment: data.weightIncrement) }
+        let name = template?.name ?? "Entreno libre"
+        activeSession = WorkoutSession(templateID: template?.id, name: lighter ? name + WorkoutSession.lightSuffix : name,
                                        start: Date(), exercises: logs)
     }
 
@@ -663,7 +669,9 @@ final class AppStore: ObservableObject {
             return l.sets.isEmpty ? nil : l
         }
         if !s.exercises.isEmpty {
+            if data.healthLinked && data.saveWorkoutsToHealth { s.savedToHealth = false }
             data.sessions.append(s)
+            if s.savedToHealth == false { Task { await syncWorkoutsToHealth() } }
             show("Entreno guardado · \(s.completedSets) series · \(Int(s.volume)) kg", icon: "trophy.fill")
         }
         activeSession = nil
@@ -680,14 +688,17 @@ final class AppStore: ObservableObject {
     }
 
     /// Repite la última sesión registrada como plantilla improvisada.
-    func repeatLastWorkout() {
+    func repeatLastWorkout(lighter: Bool = false) {
         guard activeSession == nil, let last = data.sessions.max(by: { $0.start < $1.start }) else { return }
-        let logs = last.exercises.map { log in
+        var logs = last.exercises.map { log in
             ExerciseLog(exerciseID: log.exerciseID,
                         sets: log.sets.map { SetLog(reps: $0.reps, weight: $0.weight, seconds: $0.seconds, isWarmup: $0.isWarmup) },
                         restSeconds: log.restSeconds)
         }
-        activeSession = WorkoutSession(templateID: last.templateID, name: last.name, start: Date(), exercises: logs)
+        if lighter { logs = Self.lightened(logs, increment: data.weightIncrement) }
+        let base = last.isLight ? String(last.name.dropLast(WorkoutSession.lightSuffix.count)) : last.name
+        activeSession = WorkoutSession(templateID: last.templateID, name: lighter ? base + WorkoutSession.lightSuffix : base,
+                                       start: Date(), exercises: logs)
     }
 
     /// Sugerencia de progresión: si en la última sesión se completaron todas las series

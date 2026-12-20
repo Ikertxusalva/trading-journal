@@ -245,7 +245,8 @@ extension ActiveWorkoutView {
     }
 
     private func suggestion(_ log: ExerciseLog) -> (String, Double)? {
-        guard !dismissedSuggestions.contains(log.id),
+        // En la versión suave no se propone subir peso.
+        guard store.activeSession?.isLight != true, !dismissedSuggestions.contains(log.id),
               let si = currentSetIndex(log), si > 0 else { return nil }
         let prev = log.sets[si - 1], cur = log.sets[si]
         guard prev.done, prev.weight > 0, prev.reps >= cur.reps, cur.weight <= prev.weight else { return nil }

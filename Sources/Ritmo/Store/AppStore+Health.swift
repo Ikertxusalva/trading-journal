@@ -69,7 +69,7 @@ extension AppStore {
     func readinessToday() -> Int? { data.health?.readiness(on: Date()) }
 
     func connectHealth() async -> String? {
-        if let error = await HealthService.requestAuthorization() { return error }
+        if let error = await HealthService.requestAuthorization(writeWorkouts: data.saveWorkoutsToHealth) { return error }
         data.healthLinked = true
         await refreshHealth()
         return nil
@@ -82,6 +82,7 @@ extension AppStore {
         if snap.days.allSatisfy({ $0.steps == 0 && $0.sleepMinutes == 0 && $0.restingHR == nil }),
            let old = data.health, old.source != HealthSnapshot.demoSource { snap = old }
         data.health = snap
+        await syncWorkoutsToHealth()
     }
 
     // MARK: Informe semanal / mensual / anual
