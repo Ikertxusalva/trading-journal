@@ -63,9 +63,9 @@ struct WorkoutHomeView: View {
     private var statsRow: some View {
         let lastWeight = store.data.bodyWeights.last
         return HStack(spacing: 10) {
-            StatTile(value: "\(store.workoutsThisWeek())", label: "esta semana", icon: "calendar", tint: Theme.workout) {}
-            StatTile(value: "\(store.workoutStreakWeeks())", label: "semanas seguidas", icon: "flame.fill", tint: Theme.reminder) {}
-            StatTile(value: lastWeight.map { String(format: "%.1f", $0.kg) } ?? "—", label: "kg · registrar", icon: "scalemass", tint: Theme.calendar) {
+            StatTile(value: "\(store.workoutsThisWeek())", label: "semana", icon: "calendar", tint: Theme.workout) {}
+            StatTile(value: "\(store.workoutStreakWeeks())", label: "racha", icon: "flame.fill", tint: Theme.reminder) {}
+            StatTile(value: lastWeight.map { String(format: "%.1f", $0.kg) } ?? "—", label: "peso kg", icon: "scalemass", tint: Theme.calendar) {
                 showWeight = true
             }
         }
@@ -138,7 +138,7 @@ struct WorkoutHomeView: View {
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
-                    .background(Capsule().strokeBorder(Theme.fillStrong))
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4, 4])).foregroundStyle(Theme.strokeStrong))
             }
             .foregroundStyle(Theme.textPrimary)
         }

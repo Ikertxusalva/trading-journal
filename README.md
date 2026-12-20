@@ -1,13 +1,32 @@
 # Ritmo
 
-App de iOS (SwiftUI, iOS 17+) para organizar tu día: **agenda, recordatorios, entrenamiento y hábitos/rutinas/retos** en un solo sitio, con estética oscura de Apple.
+App de iOS (SwiftUI, iOS 17+) para organizar tu día: **agenda, recordatorios, entrenamiento y hábitos/rutinas/retos** en un solo sitio.
 Se compila con [xtool](https://github.com/xtool-org/xtool), sin Xcode, desde Linux, Windows (WSL) o macOS.
+
+## Diseño
+
+Sistema visual propio (`Sources/Ritmo/Theme/Theme.swift`), inspirado en interfaces de trading modernas (Vest Markets) y en Geist de Vercel:
+
+- **Monocromo de alto contraste** (`#0B0B0B` / `#F2F2F2`) con un único **verde de marca** (`#194430` / `#57BC8A`); el color solo aparece cuando significa algo (verde = hecho, naranja = pendiente, rojo = borrar).
+- **Modo claro y oscuro** (o automático), elegible en Ajustes.
+- Superficies con **borde hairline de 1 px** en vez de sombras, radios de 16 (tarjetas) y 10–12 (controles).
+- **Cifras protagonistas** con decimales pequeños, **etiquetas monoespaciadas** en mayúsculas para metadatos, titulares con tracking negativo y degradado.
+- **Barras segmentadas** de progreso, puntos de estado y una **trama de puntos** sutil en las cabeceras.
+
+## Novedades de la versión 2
+
+- **Captura inteligente**: escribe "Dentista mañana a las 17:30" o "Recuérdame pagar la luz el viernes" y Ritmo crea el evento o recordatorio con su fecha.
+- **Bienvenida** en tres pasos (nombre, apariencia, hábitos y plan de entreno inicial).
+- **Deshacer** al borrar, deslizar para completar/posponer, vibraciones sutiles.
+- **Sobrecarga progresiva**: sugiere subir peso cuando completaste todas las series; "Repetir último entreno"; gráfica de volumen semanal.
+- **Ajustes**: apariencia, vibración, objetivos, incremento de peso, exportar datos en JSON.
+- **CI**: GitHub Actions compila con Xcode 16 y genera capturas de todas las pantallas en claro y oscuro (artefacto `screenshots`).
 
 ## Secciones
 
 | Pestaña | Qué hace |
 |---|---|
-| **Inicio** | Cabecera con fecha y saludo, tira semanal, anillo de progreso del día, contadores (hábitos, agua, minutos de foco), línea temporal "Tu día", intención diaria, agenda, recordatorios y hábitos de hoy. Temporizador de foco. |
+| **Inicio** | Cabecera con fecha y saludo, tira semanal, progreso del día en barra segmentada, contadores (hábitos, agua, minutos de foco), línea temporal "Tu día", intención diaria, agenda, recordatorios y hábitos de hoy. Temporizador de foco. |
 | **Agenda** | Calendario por **Día / Semana / Mes**: eventos, entrenos programados, rutinas y recordatorios con fecha. Eventos con aviso (notificación local). |
 | **Recordatorios** | "Vaciado mental": escribe una idea por línea, suéltalas en la bandeja y ordénalas con un toque (Hoy / Mañana / Fecha / Importante). Alarmas con notificación. |
 | **Entreno** | Adaptación de [openGym](https://github.com/DuarteSantos8/openGym): rutinas semanales, planes de inicio (5×5, PPL, torso/pierna, full body, en casa), entreno guiado con registro de series (kg × reps o tiempo), series de calentamiento, temporizador de descanso con notificación, detección de marcas personales (1RM estimado), mapa de actividad, peso corporal con gráfica e historial. Biblioteca de 65 ejercicios con instrucciones y ejercicios propios. |
@@ -37,15 +56,17 @@ Los datos se guardan en local (JSON en Documentos). No hay cuentas ni servidores
 ```
 Package.swift          Paquete SwiftPM (una librería = la app)
 xtool.yml              Configuración de xtool (bundle ID, Info.plist)
-Info.plist             Claves extra (modo oscuro, idioma, orientación)
+Info.plist             Claves extra (idioma, orientación)
 Sources/Ritmo/
   RitmoApp.swift       Punto de entrada
-  Theme/               Colores, tarjetas, laureles, anillos, fondo de círculos
+  Theme/               Tokens de diseño y componentes (tarjetas, cifras, barras, chips)
   Models/              Eventos, recordatorios, hábitos, rutinas, retos, entrenos
   Store/AppStore.swift Estado y persistencia
-  Services/            Notificaciones locales
+  Services/            Notificaciones locales y lenguaje natural (SmartParser)
   Data/                Catálogo de ejercicios y planes de inicio
-  Views/               Inicio, Agenda, Recordatorios, Entreno, Rutina/Hábitos/Retos
+  Views/               Inicio, Agenda, Recordatorios, Entreno, Rutina/Hábitos/Retos,
+                       Captura, Bienvenida, Ajustes
+Tests/RitmoTests/      Capturas de pantalla automáticas (claro y oscuro)
 ```
 
 ## Créditos

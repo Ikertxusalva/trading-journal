@@ -159,9 +159,9 @@ struct ConcentricBackground: View {
             .mask(LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom))
             .overlay(alignment: .top) {
                 Ellipse()
-                    .fill(Theme.brand.opacity(scheme == .dark ? 0.18 : 0.08))
-                    .frame(width: 420, height: 220)
-                    .blur(radius: 70)
+                    .fill(RadialGradient(colors: [Theme.brand.opacity(scheme == .dark ? 0.22 : 0.10), .clear],
+                                         center: .center, startRadius: 0, endRadius: 220))
+                    .frame(width: 520, height: 300)
                     .offset(y: -90)
             }
             Spacer(minLength: 0)
