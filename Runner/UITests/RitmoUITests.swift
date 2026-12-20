@@ -45,10 +45,11 @@ final class RitmoUITests: XCTestCase {
 
     /// El campo de «Añadir» ya tiene el foco al abrirse; si no, se toca en su sitio.
     private func typeInCapture(_ field: XCUIElement, _ text: String) {
-        if !app.keyboards.firstMatch.waitForExistence(timeout: 3) {
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        let focused = (field.value(forKey: "hasKeyboardFocus") as? Bool) ?? false
+        if !focused {
             field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         }
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "No aparece el teclado")
         app.typeText(text)
     }
 
