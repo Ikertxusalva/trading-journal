@@ -128,6 +128,8 @@ final class AppStore: ObservableObject {
     private let fileURL: URL?
     private let activeURL: URL?
     private var saveTask: Task<Void, Never>?
+    /// Último resumen enviado a los widgets (para no recargarlos sin cambios).
+    var lastWidgetSnapshot: WidgetSnapshot?
 
     init(storage: Storage = .documents) {
         self.storage = storage
@@ -155,6 +157,8 @@ final class AppStore: ObservableObject {
         }
         if !data.seeded { seed() }
         applyLaunchArguments()
+        applyWidgetActions()
+        publishWidgets()
     }
 
     /// Almacén para las pruebas de interfaz (`-uitest`): en memoria y con datos de ejemplo.
@@ -182,6 +186,7 @@ final class AppStore: ObservableObject {
     func saveNow() {
         guard let fileURL, let raw = try? JSONEncoder().encode(data) else { return }
         try? raw.write(to: fileURL, options: .atomic)
+        publishWidgets()
     }
 
     private func saveActiveSession() {
@@ -751,6 +756,9 @@ final class AppStore: ObservableObject {
         var focus: Int
         var progress: Double
         var remaining: Int
+        /// Cosas del día hechas y totales (hábitos, tareas, entrenos y rutinas).
+        var done = 0
+        var total = 0
     }
 
     func summary(for date: Date = Date()) -> DaySummary {
@@ -772,7 +780,7 @@ final class AppStore: ObservableObject {
                           tasksDone: tasksDone, tasksTotal: todays.count,
                           water: d.water, focus: d.focusMinutes,
                           progress: total == 0 ? 0 : Double(done) / Double(total),
-                          remaining: total - done)
+                          remaining: total - done, done: done, total: total)
     }
 }
 

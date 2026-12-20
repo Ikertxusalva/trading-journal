@@ -102,6 +102,12 @@ struct RootView: View {
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.toast?.id)
         .sensoryFeedback(.selection, trigger: tab)
         .task { await runTour() }
+        // Enlaces de los widgets: ritmo://home, ritmo://routines, ritmo://workout…
+        .onOpenURL { url in
+            guard url.scheme == "ritmo", let target = AppTab(rawValue: url.host ?? "") else { return }
+            quickAdd = nil
+            tab = target
+        }
         .sheet(item: $quickAdd) { kind in
             switch kind {
             case .capture: SmartCaptureSheet()

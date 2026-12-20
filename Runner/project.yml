@@ -17,6 +17,8 @@ targets:
     dependencies:
       - package: Ritmo
         product: Ritmo
+      - target: RitmoWidgets
+        embed: true
     info:
       path: Generated-Info.plist
       properties:
@@ -26,6 +28,9 @@ targets:
         CFBundleDevelopmentRegion: es
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        CFBundleURLTypes:
+          - CFBundleURLName: com.ritmo.planner
+            CFBundleURLSchemes: [ritmo]
         NSHealthShareUsageDescription: "Ritmo lee tu sueño, pasos, frecuencia cardiaca, VFC, calorías activas y peso para calcular tu preparación diaria y adaptar tus entrenos. Nada sale de tu iPhone."
     settings:
       base:
@@ -36,9 +41,39 @@ targets:
         SWIFT_VERSION: "5.0"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1"
-        MARKETING_VERSION: "3.0"
+        MARKETING_VERSION: "3.1"
         CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_ENTITLEMENTS: Ritmo.entitlements
+
+  # Widgets de la pantalla de inicio y de bloqueo (WidgetKit).
+  # Las vistas y los datos compartidos están en Sources/Ritmo/Widgets.
+  RitmoWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Widgets
+      - path: ../Sources/Ritmo/Widgets
+    info:
+      path: Generated-Widgets-Info.plist
+      properties:
+        CFBundleDisplayName: Ritmo
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: es
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ritmo.planner.widgets
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        DEVELOPMENT_TEAM: ""
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        MARKETING_VERSION: "3.1"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_ENTITLEMENTS: RitmoWidgets.entitlements
+        SKIP_INSTALL: YES
 
   # Pruebas de interfaz: tocan la app en el simulador como lo harías tú.
   RitmoUITests:

@@ -17,6 +17,7 @@ Más de 100 comprobaciones de lo que hace la app por dentro:
 | Entreno | planes de inicio, series, volumen, guardar y descartar, subida de peso propuesta, récords (1RM), repetir el último entreno |
 | Salud | cálculo de la preparación, frases («Listo para apretar»…), informe semana / mes / año, Coach Ritmo |
 | DetoxM | totales, productividad, cambiar la categoría de una app, desconexiones |
+| Widgets | mismos números que Inicio, agenda en orden, día nuevo a medianoche, marcar hábitos desde el widget y que llegue a la app, App Group con otro nombre (Sideloadly) |
 | Datos | guardar y volver a leer, archivos antiguos o de versiones nuevas, copia de seguridad, borrar todo |
 
 Se ejecutan:
@@ -47,6 +48,6 @@ Lo que solo se puede probar en un iPhone de verdad: notificaciones, vibración, 
 
 En **Ajustes → Diagnóstico** tienes:
 
-- **Este iPhone**: versión, si tus datos se leen y se pueden guardar, permiso de notificaciones y avisos programados, estado de Salud.
+- **Este iPhone**: versión, si tus datos se leen y se pueden guardar, permiso de notificaciones y avisos programados, estado de Salud y si los widgets pueden leer tus datos (App Group).
 - **Pruebas en vivo**: enviar una notificación de prueba, probar la vibración y conectar la app Salud.
-- **Comprobación a mano**: 14 pasos para recorrer toda la app, con casillas que se guardan.
+- **Comprobación a mano**: 15 pasos para recorrer toda la app (widgets incluidos), con casillas que se guardan.

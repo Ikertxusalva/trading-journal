@@ -50,7 +50,7 @@ final class DiagnosticRecorder {
 @MainActor
 enum Diagnostics {
     static let logicSections = ["Calendario", "Recordatorios", "Añadir rápido", "Hábitos", "Rutinas",
-                                "Retos", "Entreno", "Salud", "DetoxM", "Datos"]
+                                "Retos", "Entreno", "Salud", "DetoxM", "Widgets", "Datos"]
 
     /// Ejecuta todas las pruebas de lógica. Es rápido (milisegundos) y no tiene efectos.
     static func runLogic() -> [DiagnosticCheck] {
@@ -62,7 +62,7 @@ enum Diagnostics {
         let suites: [(String, (DiagnosticRecorder) -> Void)] = [
             ("Calendario", calendar), ("Recordatorios", reminders), ("Añadir rápido", quickAdd),
             ("Hábitos", habits), ("Rutinas", routines), ("Retos", challenges), ("Entreno", workouts),
-            ("Salud", health), ("DetoxM", detox), ("Datos", dataChecks),
+            ("Salud", health), ("DetoxM", detox), ("Widgets", widgets), ("Datos", dataChecks),
         ]
         for (name, suite) in suites {
             r.section = name
@@ -119,6 +119,10 @@ enum Diagnostics {
             r.info("Salud", d.healthLinked ? "Conectada, pero sin datos todavía" : "Sin conectar (pestaña Salud → Conectar)",
                    warning: true)
         }
+        let group = WidgetShared.directory != nil
+        r.info("Widgets", group ? "Conectados (App Group \(WidgetShared.groupID))"
+               : "Sin App Group: los widgets muestran un ejemplo. Reinstala la .ipa con Sideloadly",
+               warning: !group)
         r.info("Tiempo de uso", d.screenTimeLinked ? "Conectado" : "Sin conectar: DetoxM usa tus sesiones y datos de ejemplo")
         return r.checks
     }
@@ -131,6 +135,66 @@ enum Diagnostics {
 
     private static func at(_ hour: Int, _ minute: Int = 0, _ day: Date = Date()) -> Date {
         Calendar.app.date(bySettingHour: hour, minute: minute, second: 0, of: day)!
+    }
+
+    // MARK: Widgets
+
+    private static func widgets(_ r: DiagnosticRecorder) {
+        let s = fresh()
+        s.loadDemo()
+        let snap = s.widgetSnapshot()
+        let summary = s.summary()
+        r.equal(snap.habitsTotal, summary.habitsTotal, "El widget cuenta los mismos hábitos que Inicio")
+        r.equal(snap.remaining, summary.remaining, "El widget muestra las mismas cosas pendientes que Inicio")
+        r.expect(abs(snap.progress - summary.progress) < 0.001, "El anillo del widget coincide con el de Inicio",
+                 "Widget \(snap.progress) · Inicio \(summary.progress)")
+        r.equal(snap.habits.count, s.data.habits.filter { s.isHabitDue($0, on: Date()) }.count,
+                "El widget de hábitos lista solo los que tocan hoy")
+        r.expect(zip(snap.agenda, snap.agenda.dropFirst()).allSatisfy { ($0.time ?? .distantPast) <= ($1.time ?? .distantFuture) },
+                 "La agenda del widget va en orden de hora")
+
+        let decoded = WidgetShared.encode(snap).flatMap { WidgetShared.decode(WidgetSnapshot.self, from: $0) }
+        r.expect(decoded == snap, "El resumen se guarda y se lee sin perder nada")
+
+        let tomorrow = Date().adding(days: 1)
+        let moved = snap.adjusted(to: tomorrow)
+        r.expect(moved.habits.allSatisfy { $0.value == 0 } && moved.doneCount == 0,
+                 "A medianoche el widget empieza el día a cero aunque no abras la app")
+        r.expect(moved.agenda.allSatisfy { $0.time.map { $0.isSameDay(tomorrow) } ?? false },
+                 "Al cambiar de día el widget muestra la agenda de ese día")
+
+        let base = WidgetSnapshot.sample()
+        let pending = base.habits.firstIndex { !$0.isDone && $0.target == 1 }!
+        let on = WidgetShared.toggled(base, habitAt: pending)
+        r.expect(on.habits[pending].isDone && on.habitsDone == base.habitsDone + 1 && on.doneCount == base.doneCount + 1,
+                 "Marcar un hábito en el widget lo completa y suma al progreso")
+        let off = WidgetShared.toggled(on, habitAt: pending)
+        r.expect(off == base, "Tocarlo otra vez lo desmarca y todo queda como estaba")
+        let counter = base.habits.firstIndex { $0.target > 1 && !$0.isDone }!
+        r.equal(WidgetShared.toggled(base, habitAt: counter).habits[counter].value, base.habits[counter].value + 1,
+                "En un contador, cada toque del widget suma uno")
+
+        let habit = s.data.habits[0]
+        let key = WidgetSnapshot.key(Date())
+        let action = WidgetPendingAction(habitID: habit.id.uuidString, dayKey: key, value: 1)
+        s.applyWidgetActions([action])
+        r.equal(s.habitValue(s.data.habits[0], on: Date()), 1, "Lo marcado en el widget llega a la app al abrirla")
+        s.applyWidgetActions([action])
+        r.equal(s.habitValue(s.data.habits[0], on: Date()), 1, "Aplicar la misma acción dos veces no la duplica")
+        r.equal(s.applyWidgetActions([WidgetPendingAction(habitID: UUID().uuidString, dayKey: key, value: 1)]), 0,
+                "Una acción de un hábito borrado se ignora")
+
+        let provision = Data(("garbage<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>Entitlements</key><dict>"
+            + "<key>com.apple.security.application-groups</key><array><string>group.ABC.com.ritmo.planner</string></array>"
+            + "</dict></dict></plist>more").utf8)
+        r.equal(WidgetShared.groupID(fromProvision: provision), "group.ABC.com.ritmo.planner",
+                "Encuentra el App Group aunque Sideloadly le cambie el nombre")
+
+        s.publishWidgets()
+        r.expect(s.lastWidgetSnapshot == nil, "Las pruebas nunca tocan los widgets reales")
+
+        let next = snap.next(after: Date())
+        r.expect(next == nil || (next!.time ?? .distantPast) > Date(), "«Siguiente» en el widget siempre es algo futuro")
     }
 
     // MARK: Calendario

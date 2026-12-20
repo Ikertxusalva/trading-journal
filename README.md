@@ -15,6 +15,28 @@ Sistema visual propio (`Sources/Ritmo/Theme/Theme.swift`), inspirado en interfac
 - **Cifras protagonistas** con decimales pequeños, **etiquetas monoespaciadas** en mayúsculas para metadatos, titulares con tracking negativo y degradado.
 - **Barras segmentadas** de progreso, puntos de estado y una **trama de puntos** sutil en las cabeceras.
 
+## Novedades de la versión 3.1: widgets
+
+![Widgets de Ritmo](docs/widgets.jpg)
+
+Tres widgets nativos (WidgetKit) en modo claro y oscuro:
+
+| Widget | Tamaños | Qué muestra |
+|---|---|---|
+| **Hoy** | pequeño, mediano, grande y pantalla de bloqueo (círculo, rectángulo y línea) | anillo de progreso del día, lo que queda, lo siguiente en la agenda; el grande añade hábitos, tareas, agua y hábitos que se marcan con un toque |
+| **Hábitos** | pequeño, mediano y círculo de bloqueo | los hábitos de hoy con su racha; **se marcan desde el widget** sin abrir la app |
+| **Entreno** | pequeño, mediano y rectángulo de bloqueo | preparación de hoy (Salud), próximo entreno y entrenos de la semana |
+
+Cómo funcionan:
+
+- La app escribe un resumen del día en un **App Group** (`group.com.ritmo.planner`) cada vez que guarda, y los widgets se recargan.
+- Al marcar un hábito en un widget, la extensión actualiza el resumen y deja la acción pendiente; Ritmo la aplica a tus datos al abrirse.
+- Los widgets avanzan solos («Siguiente» cambia tras cada evento) y a medianoche empiezan el día a cero aunque no abras la app.
+- Tocar un widget abre Ritmo en la pestaña correspondiente (`ritmo://home`, `ritmo://routines`, `ritmo://workout`).
+- Si el App Group no está disponible, los widgets muestran un ejemplo con «ABRE RITMO». Al instalar con Sideloadly el nombre del grupo puede cambiar; la app lo lee del perfil de instalación.
+
+Código: vistas y datos compartidos en `Sources/Ritmo/Widgets` (se compilan en la app y en la extensión), extensión en `Runner/Widgets`, y el resumen se genera en `Store/AppStore+Widgets.swift`. La `.ipa` de GitHub Actions ya incluye la extensión.
+
 ## Novedades de la versión 3
 
 - **Entreno rediseñado**: cabecera con anillo de *preparación* (sueño, VFC y pulso en reposo), sueño, pulso y pasos de hoy, tarjeta "Próximo" con botón de play e informe **Tu semana** (Semana / Mes / Año) con barras, media, comparación con el periodo anterior y un resumen del Coach Ritmo.

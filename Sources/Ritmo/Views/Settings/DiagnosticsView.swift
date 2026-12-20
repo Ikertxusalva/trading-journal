@@ -273,6 +273,8 @@ struct ManualCheck: Identifiable {
                     how: "Salud → Conectar con Salud y acepta. Compara sueño y pasos con los de la app Salud."),
         ManualCheck(id: "detox", title: "DetoxM",
                     how: "Salud → DetoxM. Cambia la categoría de una app y empieza y para una desconexión."),
+        ManualCheck(id: "widgets", title: "Widgets",
+                    how: "Mantén pulsada la pantalla de inicio → Editar → Añadir widget → Ritmo. Añade «Hábitos», marca uno desde el widget y abre Ritmo: debe aparecer marcado."),
         ManualCheck(id: "theme", title: "Modo claro y oscuro",
                     how: "Ajustes → Tema. Prueba Claro y Oscuro y recorre todas las pestañas."),
         ManualCheck(id: "persist", title: "Se guarda todo",
