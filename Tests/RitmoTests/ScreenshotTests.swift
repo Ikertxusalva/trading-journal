@@ -94,13 +94,34 @@ final class ScreenshotTests: XCTestCase {
             RunLoop.main.run(until: Date().addingTimeInterval(1.2))
             let format = UIGraphicsImageRendererFormat()
             format.scale = 2
-            let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
-                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            var image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { ctx in
+                (scheme == .dark ? UIColor.black : UIColor(white: 0.95, alpha: 1)).setFill()
+                ctx.fill(window.bounds)
+                host.view.layer.render(in: ctx.cgContext)
+            }
+            if isBlank(image) {
+                let renderer = ImageRenderer(content: root.frame(width: 393, height: height))
+                renderer.scale = 2
+                if let alt = renderer.uiImage { image = alt }
+                print("SNAPSHOT \(name): layer.render vacío, usando ImageRenderer")
             }
             let file = outDir.appendingPathComponent("\(name)-\(scheme == .dark ? "oscuro" : "claro").png")
             try? image.pngData()?.write(to: file)
             window.isHidden = true
         }
+    }
+
+    /// ¿La imagen es de un solo color? (muestreo de píxeles)
+    private func isBlank(_ image: UIImage) -> Bool {
+        guard let cg = image.cgImage, let data = cg.dataProvider?.data, let ptr = CFDataGetBytePtr(data) else { return true }
+        let len = CFDataGetLength(data)
+        let first = (ptr[0], ptr[1], ptr[2])
+        var i = 0
+        while i < len - 4 {
+            if (ptr[i], ptr[i + 1], ptr[i + 2]) != first { return false }
+            i += 4 * 997
+        }
+        return true
     }
 
     func testScreens() throws {
