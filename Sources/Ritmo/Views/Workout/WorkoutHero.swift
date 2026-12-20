@@ -438,15 +438,14 @@ struct ReportTile: View {
                 .frame(width: 44, height: 44)
                 .background(Circle().fill(tint.opacity(0.14)))
             VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(value)
-                        .font(.system(size: 19, weight: .semibold).monospacedDigit())
-                        .lineLimit(1).minimumScaleFactor(0.7)
-                    if let delta {
-                        Text(delta)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(good ? Theme.positive : Theme.energy)
-                            .lineLimit(1).fixedSize()
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        valueText.fixedSize()
+                        deltaText
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        valueText.minimumScaleFactor(0.7)
+                        deltaText
                     }
                 }
                 Text(label)
@@ -459,5 +458,20 @@ struct ReportTile: View {
         .foregroundStyle(Theme.textPrimary)
         .card(padding: 12, radius: 24)
         .accessibilityElement(children: .combine)
+    }
+
+    private var valueText: some View {
+        Text(value)
+            .font(.system(size: 19, weight: .semibold).monospacedDigit())
+            .lineLimit(1)
+    }
+
+    @ViewBuilder private var deltaText: some View {
+        if let delta {
+            Text(delta)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(good ? Theme.positive : Theme.energy)
+                .lineLimit(1).fixedSize()
+        }
     }
 }
