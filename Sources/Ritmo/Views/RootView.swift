@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum AppTab: String, CaseIterable, Identifiable {
-    case home, calendar, workout, routines
+    case home, calendar, workout, routines, detox
     var id: String { rawValue }
 
     var title: String {
@@ -10,6 +10,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .calendar: "Agenda"
         case .workout: "Entreno"
         case .routines: "Rutina"
+        case .detox: "Detox"
         }
     }
 
@@ -19,6 +20,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .calendar: "calendar"
         case .workout: "dumbbell"
         case .routines: "square.grid.2x2"
+        case .detox: "hourglass"
         }
     }
 
@@ -28,6 +30,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .calendar: "calendar"
         case .workout: "dumbbell.fill"
         case .routines: "square.grid.2x2.fill"
+        case .detox: "hourglass.bottomhalf.filled"
         }
     }
 }
@@ -48,7 +51,7 @@ struct RootView: View {
         guard UserDefaults.standard.bool(forKey: "tour") else { return }
         func wait(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1_000_000_000)) }
         await wait(3.5)
-        for t in [AppTab.calendar, .workout, .routines, .home] {
+        for t in [AppTab.calendar, .workout, .routines, .detox, .home] {
             withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { tab = t }
             await wait(3.5)
         }
@@ -74,6 +77,7 @@ struct RootView: View {
                 case .calendar: CalendarScreen()
                 case .workout: WorkoutHomeView()
                 case .routines: HabitsScreen()
+                case .detox: DetoxView()
                 }
             }
             .safeAreaInset(edge: .bottom) { Color.clear.frame(height: store.activeSession == nil ? 84 : 146) }

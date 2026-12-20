@@ -51,6 +51,7 @@ extension AppStore {
                                   completedDays: Set((0...8).map { DayKey.of(today.adding(days: -$0)) }))]
         self.data = d
         self.install(StarterPlans.all[1])
+        self.loadDemoUsage()
         // Historial de entrenos
         for w in 0..<8 {
             for (k, t) in self.data.templates.enumerated() where (w + k) % 2 == 0 || w < 2 {
@@ -64,6 +65,55 @@ extension AppStore {
             }
         }
         for i in 0..<30 { self.addWeight(78.4 - Double(i) * 0.06 + (i % 3 == 0 ? 0.3 : 0), date: today.adding(days: -29 + i)) }
+    }
+
+    /// Uso del móvil de ejemplo para los últimos 14 días (DetoxM).
+    func loadDemoUsage() {
+        let catalog: [(String, Int, AppCategory)] = [
+            ("X", 4380, .unproductive), ("Claude", 4020, .neutral), ("Instagram", 2985, .unproductive),
+            ("Clash Royale", 2937, .unproductive), ("Safari", 407, .neutral), ("App Store", 320, .neutral),
+            ("YouTube", 235, .unproductive), ("fomo", 130, .neutral), ("TradingView", 115, .neutral),
+            ("Telegram", 98, .neutral), ("Notas", 900, .productive), ("Ritmo", 620, .productive),
+            ("Mail", 540, .productive), ("Calendario", 210, .productive),
+        ]
+        let today = Date().startOfDay
+        var usage: [String: UsageDay] = [:]
+        for back in 0..<14 {
+            let day = today.adding(days: -back)
+            // Variación determinista por día (±35 %).
+            let f = back == 0 ? 1.0 : 0.65 + Double((back * 37) % 70) / 100
+            var apps: [AppUsage] = []
+            for (i, (name, secs, cat)) in catalog.enumerated() {
+                let s = Int(Double(secs) * (back == 0 ? 1 : f * (0.8 + Double((i * 13 + back * 7) % 40) / 100)))
+                apps.append(AppUsage(id: name, name: name, seconds: s, pickups: max(1, s / 600), suggested: cat))
+            }
+            // Reparto por horas: mañana suave, tarde intensa.
+            let weights: [Double] = [0, 0, 0, 0, 0, 0, 0, 0.2, 0.6, 0.8, 0.9, 1.4, 2.2, 1.6, 2.6, 1.0,
+                                     0.7, 2.0, 3.0, 1.2, 0.9, 0.8, 0.5, 0.1]
+            let wsum = weights.reduce(0, +)
+            let p = apps.filter { $0.suggested == .productive }.reduce(0) { $0 + $1.seconds }
+            let n = apps.filter { $0.suggested == .neutral }.reduce(0) { $0 + $1.seconds }
+            let u = apps.filter { $0.suggested == .unproductive }.reduce(0) { $0 + $1.seconds }
+            let hourly = weights.enumerated().map { (h, w) -> HourUsage in
+                // Más improductivo por la tarde-noche.
+                let late = h >= 17 ? 1.4 : 0.7
+                let share = w / wsum
+                return HourUsage(productive: Int(Double(p) * share * (2 - late)),
+                                 neutral: Int(Double(n) * share),
+                                 unproductive: Int(Double(u) * share * late))
+            }
+            let pickups = apps.reduce(0) { $0 + $1.pickups }
+            usage[DayKey.of(day)] = UsageDay(apps: apps, hourly: hourly, pickups: pickups,
+                                             firstPickup: day.addingTimeInterval(7 * 3600 + 22 * 60))
+        }
+        data.usage = usage
+        let now = Date()
+        if data.detoxSessions.isEmpty {
+            data.detoxSessions = [
+                DetoxSession(start: now.addingTimeInterval(-6 * 3600), end: now.addingTimeInterval(-5 * 3600 - 20 * 60), goalMinutes: 30),
+                DetoxSession(start: today.adding(days: -1).addingTimeInterval(20 * 3600), end: today.adding(days: -1).addingTimeInterval(21 * 3600 + 900), goalMinutes: 60),
+            ]
+        }
     }
 
     /// Arranque con `-demo YES`: carga los datos de ejemplo una sola vez.

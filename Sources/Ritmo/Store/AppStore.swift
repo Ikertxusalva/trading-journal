@@ -42,12 +42,19 @@ struct AppData: Codable {
     var onboarded = false
     var weightIncrement = 2.5
     var hapticsEnabled = true
+    // v3: DetoxM
+    var usage: [String: UsageDay] = [:]
+    var appCategories: [String: AppCategory] = [:]
+    var detoxSessions: [DetoxSession] = []
+    var dailyLimitMinutes = 180
+    var screenTimeLinked = false
 
     init() {}
 
     enum CodingKeys: String, CodingKey {
         case userName, events, reminders, habits, routines, challenges, templates, sessions, bodyWeights
         case customExercises, days, waterGoal, focusGoal, seeded, appearance, onboarded, weightIncrement, hapticsEnabled
+        case usage, appCategories, detoxSessions, dailyLimitMinutes, screenTimeLinked
     }
 
     init(from decoder: Decoder) throws {
@@ -74,6 +81,11 @@ struct AppData: Codable {
         onboarded = v(.onboarded, seeded)
         weightIncrement = v(.weightIncrement, 2.5)
         hapticsEnabled = v(.hapticsEnabled, true)
+        usage = v(.usage, [:])
+        appCategories = v(.appCategories, [:])
+        detoxSessions = v(.detoxSessions, [])
+        dailyLimitMinutes = v(.dailyLimitMinutes, 180)
+        screenTimeLinked = v(.screenTimeLinked, false)
     }
 }
 

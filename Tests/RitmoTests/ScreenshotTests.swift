@@ -81,5 +81,6 @@ final class ScreenshotTests: XCTestCase {
         snap("8-retos", ChallengeSheet(length: .d21), store: store, height: 1300)
         store.data.onboarded = false
         snap("9-bienvenida", OnboardingView(), store: store)
+        snap("10-detox", DetoxView(), store: store, height: 2300)
     }
 }
