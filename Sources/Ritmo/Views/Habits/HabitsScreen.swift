@@ -39,11 +39,6 @@ struct HabitsScreen: View {
                     }
 
                     VStack(alignment: .leading, spacing: 16) {
-                        SectionHeader(title: "Retos")
-                        challengeGrid
-                    }
-
-                    VStack(alignment: .leading, spacing: 16) {
                         SectionHeader(title: "Hábitos", trailing: "Nuevo") { creatingHabit = true }
                         if store.data.habits.isEmpty {
                             DashedEmptyState(text: "Crea tu primer hábito", height: 120)
@@ -57,6 +52,11 @@ struct HabitsScreen: View {
                             }
                             HabitHeatmap()
                         }
+                    }
+
+                    VStack(alignment: .leading, spacing: 16) {
+                        SectionHeader(title: "Retos")
+                        challengeGrid
                     }
                 }
                 .padding(.horizontal, Theme.padding)
