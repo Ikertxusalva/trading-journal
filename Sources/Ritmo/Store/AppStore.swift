@@ -283,6 +283,16 @@ final class AppStore: ObservableObject {
     var droppedOnLoad: [String: Int] = [:]
     /// Aviso que se muestra una vez al terminar el arranque.
     var pendingDataNotice: String?
+    /// Dónde se recuerdan el último incidente y los elementos omitidos (nil en memoria).
+    var recordsDefaults: UserDefaults?
+    /// Último «no se pudieron abrir tus datos» y cómo se resolvió (para Diagnóstico).
+    var dataIncident: DataIncident? {
+        didSet { DataRecords.save(dataIncident, key: DataRecords.incidentKey, in: recordsDefaults) }
+    }
+    /// Últimos elementos omitidos al abrir (para Diagnóstico).
+    var dropReport: DropReport? {
+        didSet { DataRecords.save(dropReport, key: DataRecords.dropKey, in: recordsDefaults) }
+    }
 
     /// Estado de la sincronización con el Calendario y Recordatorios del iPhone.
     @Published var deviceSyncState = DeviceSyncState()
@@ -326,6 +336,10 @@ final class AppStore: ObservableObject {
         data = start.data
         dataProblem = outcome.problem
         droppedOnLoad = outcome.dropped
+        recordsDefaults = .standard
+        dataIncident = DataRecords.load(DataRecords.incidentKey, from: .standard)
+        dropReport = DataRecords.load(DataRecords.dropKey, from: .standard)
+        recordLoad(outcome)
         if let raw = try? Data(contentsOf: activeURL) {
             activeSession = try? JSONDecoder().decode(WorkoutSession.self, from: raw)
         }
@@ -393,11 +407,12 @@ final class AppStore: ObservableObject {
 
     // MARK: Toast / deshacer
 
-    func show(_ message: String, icon: String = "checkmark.circle.fill", undo: (() -> Void)? = nil) {
+    func show(_ message: String, icon: String = "checkmark.circle.fill", duration: TimeInterval = 3.5,
+              undo: (() -> Void)? = nil) {
         toast = Toast(message: message, icon: icon, undo: undo)
         toastTask?.cancel()
         toastTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
             guard !Task.isCancelled else { return }
             self?.toast = nil
         }

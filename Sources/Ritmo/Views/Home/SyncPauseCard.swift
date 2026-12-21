@@ -7,7 +7,7 @@ struct SyncPauseCard: View {
     @State private var showHowTo = false
 
     var body: some View {
-        if store.showsSyncPauseCard(), let pause = store.syncState.paused {
+        if store.showsSyncPauseCard() {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top, spacing: 12) {
                     IconBadge(systemName: "arrow.triangle.2.circlepath", tint: Theme.warning, size: 34)
@@ -16,13 +16,15 @@ struct SyncPauseCard: View {
                         Text(DataTexts.pauseCardTitle)
                             .font(Theme.Font.section)
                             .foregroundStyle(Theme.textPrimary)
-                        Text(DataTexts.updateMessage(remoteApp: pause.remoteApp, localApp: AppStore.appVersion))
+                        Text(DataTexts.pauseCardBody)
                             .font(.caption)
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 0)
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(DataTexts.pauseCardSpoken)
                 HStack(spacing: 10) {
                     Button(DataTexts.pauseHowTo) { showHowTo = true }
                         .buttonStyle(.borderedProminent)
@@ -33,11 +35,33 @@ struct SyncPauseCard: View {
             }
             .card()
             .accessibilityIdentifier("home.syncPause")
-            .alert(DataTexts.pauseHowTo, isPresented: $showHowTo) {
-                Button(DataTexts.ok, role: .cancel) {}
-            } message: {
-                Text(DataTexts.pauseHowToMessage)
-            }
+            .sheet(isPresented: $showHowTo) { HowToUpdateSheet() }
         }
+    }
+}
+
+/// Hoja «Cómo actualizar».
+struct HowToUpdateSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(DataTexts.howToTitle)
+                .font(.title2.bold())
+                .foregroundStyle(Theme.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            Text(DataTexts.howToMessage)
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button { dismiss() } label: {
+                Text(DataTexts.ok)
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 48)
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .padding(24)
+        .presentationDetents([.medium])
     }
 }

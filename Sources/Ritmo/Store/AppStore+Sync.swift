@@ -22,6 +22,13 @@ struct SyncPause: Equatable {
     var remoteFormat: Int
     /// Versión de Life OS que subió esos datos (si la apuntó).
     var remoteApp: String?
+    /// Desde cuándo está en pausa.
+    var since = Date()
+
+    /// Misma causa (aunque se detectara en otro momento).
+    func sameCause(as other: SyncPause?) -> Bool {
+        remoteFormat == other?.remoteFormat && remoteApp == other?.remoteApp
+    }
 }
 
 /// Lo que este dispositivo recuerda de la sincronización. En la app vive en
@@ -77,11 +84,13 @@ final class SyncLedger {
     var pause: SyncPause? {
         get {
             guard let format = get(AppStore.SyncKey.pausedFormat) as? Int else { return nil }
-            return SyncPause(remoteFormat: format, remoteApp: get(AppStore.SyncKey.pausedApp) as? String)
+            let since = (get(AppStore.SyncKey.pausedSince) as? Double).map { Date(timeIntervalSince1970: $0) } ?? Date()
+            return SyncPause(remoteFormat: format, remoteApp: get(AppStore.SyncKey.pausedApp) as? String, since: since)
         }
         set {
             put(newValue?.remoteFormat, AppStore.SyncKey.pausedFormat)
             put(newValue?.remoteApp, AppStore.SyncKey.pausedApp)
+            put(newValue?.since.timeIntervalSince1970, AppStore.SyncKey.pausedSince)
         }
     }
     /// «Ahora no» en la tarjeta de Inicio la oculta hasta esta fecha.
@@ -136,6 +145,7 @@ extension AppStore {
         static let lastSync = "sync.lastSync"
         static let pausedFormat = "sync.pausedFormat"
         static let pausedApp = "sync.pausedApp"
+        static let pausedSince = "sync.pausedSince"
         static let pauseCardHiddenUntil = "sync.pauseCardHiddenUntil"
     }
 
@@ -315,10 +325,18 @@ extension AppStore {
 
     /// Pone o quita la pausa por versión (y la recuerda entre aperturas).
     func setSyncPause(_ pause: SyncPause?, _ env: SyncEnvironment) {
-        guard env.ledger.pause != pause || syncState.paused != pause else { return }
-        env.ledger.pause = pause
-        if pause == nil { env.ledger.pauseCardHiddenUntil = nil }
-        syncState.paused = pause
+        let current = env.ledger.pause
+        if let pause {
+            // Misma causa: se conserva desde cuándo está en pausa.
+            let kept = pause.sameCause(as: current) ? current! : pause
+            env.ledger.pause = kept
+            syncState.paused = kept
+        } else if current != nil || syncState.paused != nil {
+            env.ledger.pause = nil
+            env.ledger.pauseCardHiddenUntil = nil
+            syncState.paused = nil
+            show(DataTexts.syncResumed, icon: "arrow.triangle.2.circlepath")
+        }
     }
 
     /// La tarjeta «Sincronización en pausa» de Inicio (salvo si pulsaste «Ahora no» hace menos de 24 h).

@@ -1,5 +1,6 @@
 import Foundation
 import os
+import UIKit
 
 // MARK: - Arranque seguro
 //
@@ -16,6 +17,52 @@ import os
 
 enum DataLog {
     static let logger = Logger(subsystem: "com.ritmo.planner", category: "datos")
+}
+
+// MARK: Registros para Diagnóstico
+
+/// «No se pudieron abrir tus datos»: cuándo, dónde quedó el archivo y cómo se resolvió.
+struct DataIncident: Codable, Equatable {
+    enum Resolution: Codable, Equatable {
+        case restored(backupDate: Date)
+        case downloaded
+        case startedFresh
+    }
+    var date: Date
+    var setAsideName: String
+    var resolution: Resolution?
+}
+
+/// Elementos que no se pudieron abrir al cargar tus datos.
+struct DropReport: Codable, Equatable {
+    var date: Date
+    /// Por tipo: clave del JSON ("reminders", "sessions"…) → cuántos.
+    var counts: [String: Int]
+    var keptOriginal: Bool
+}
+
+enum DataRecords {
+    static let incidentKey = "data.lastIncident"
+    static let dropKey = "data.lastDropReport"
+    /// Cuánto tiempo los enseña Diagnóstico.
+    static let shownFor: TimeInterval = 30 * 86_400
+
+    static func save<T: Encodable>(_ value: T?, key: String, in defaults: UserDefaults?) {
+        guard let defaults else { return }
+        if let value, let raw = try? JSONEncoder().encode(value) { defaults.set(raw, forKey: key) } else { defaults.removeObject(forKey: key) }
+    }
+
+    static func load<T: Decodable>(_ key: String, from defaults: UserDefaults) -> T? {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+    }
+}
+
+/// Una copia de Copias: cuándo se hizo y, si se puede abrir, su contenido.
+struct BackupEntry: Identifiable {
+    var url: URL
+    var date: Date
+    var data: AppData?
+    var id: URL { url }
 }
 
 enum DataProblem: Equatable {
@@ -104,27 +151,46 @@ extension AppStore {
     /// Si el archivo no se pudo leer, no se escribe encima.
     var writesBlocked: Bool { dataProblem == .locked }
 
-    /// Muestra (una vez) el aviso pendiente del arranque.
+    /// Apunta para Diagnóstico lo que pasó al abrir.
+    func recordLoad(_ outcome: DataLoadOutcome, now: Date = Date()) {
+        if case .unreadable(let url) = outcome.problem {
+            dataIncident = DataIncident(date: now, setAsideName: url.lastPathComponent, resolution: nil)
+        }
+        if outcome.droppedTotal > 0 {
+            dropReport = DropReport(date: now, counts: outcome.dropped, keptOriginal: outcome.keptOriginal != nil)
+        }
+    }
+
+    /// Muestra (una vez) el aviso pendiente del arranque, algo más largo y anunciado por VoiceOver.
     func showPendingDataNotice() {
         guard let notice = pendingDataNotice else { return }
         pendingDataNotice = nil
-        show(notice, icon: "exclamationmark.triangle.fill")
+        show(notice, icon: "exclamationmark.circle", duration: 6)
+        UIAccessibility.post(notification: .announcement, argument: notice)
     }
 
-    /// Última copia de Copias que se puede abrir.
-    func latestReadableBackup() -> (date: String, data: AppData)? {
-        guard let dir = localBackupDirectory else { return nil }
-        for url in Backup.datedBackups(in: dir) {
-            if let raw = try? Data(contentsOf: url), let d = Backup.decode(raw) {
-                let day = url.deletingPathExtension().lastPathComponent.replacingOccurrences(of: Backup.datedPrefix, with: "")
-                return (day, d)
-            }
+    /// Copias de Copias, de la más nueva a la más antigua.
+    func localBackups() -> [BackupEntry] {
+        guard let dir = localBackupDirectory else { return [] }
+        return Backup.datedBackups(in: dir).map { url in
+            let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date.distantPast
+            let data = (try? Data(contentsOf: url)).flatMap(Backup.decode)
+            return BackupEntry(url: url, date: date, data: data)
         }
-        return nil
     }
 
-    /// Resolver con una copia (la última o una elegida en Archivos).
-    func resolveDataProblem(restoring backup: AppData) {
+    /// Última copia que se puede abrir.
+    func latestReadableBackup() -> BackupEntry? { localBackups().first { $0.data != nil } }
+
+    /// ¿Lo de tu cuenta es más reciente que la última copia? (decide cuál es la opción principal)
+    static func accountIsMoreRecent(backup: Date?, lastSync: Date?) -> Bool {
+        guard let lastSync else { return false }
+        guard let backup else { return true }
+        return lastSync > backup
+    }
+
+    /// Resolver con una copia (la última, una de la lista o una elegida en Archivos).
+    func resolveDataProblem(restoring backup: AppData, backupDate: Date) {
         dataProblem = nil
         var d = backup
         d.onboarded = true
@@ -132,6 +198,8 @@ extension AppStore {
         data = d
         saveNow()
         rescheduleAllNotifications()
+        dataIncident?.resolution = .restored(backupDate: backupDate)
+        show(DataTexts.recoveryRestored(backupDate), icon: "clock.arrow.circlepath")
         Task { await syncNow() }
     }
 
@@ -148,10 +216,12 @@ extension AppStore {
         d.seeded = true
         data = d
         saveNow()
+        dataIncident?.resolution = .startedFresh
         objectWillChange.send()
     }
 
-    /// Resolver trayendo lo que hay en tu cuenta. Devuelve un texto de error si no se pudo.
+    /// Resolver trayendo lo que hay en tu cuenta. Devuelve un texto de error si no se pudo
+    /// (`DataTexts.recoveryOffline` si no hay conexión).
     func resolveDataProblemFromAccount() async -> String? {
         guard let env = syncEnvironment, env.isSignedIn(), let account = await env.account() else {
             return DataTexts.recoveryNoAccount
@@ -163,23 +233,27 @@ extension AppStore {
             let info = SyncService.formatInfo(of: remote.payload)
             if info.format > AppData.currentFormatVersion {
                 setSyncPause(SyncPause(remoteFormat: info.format, remoteApp: info.app), env)
-                return DataTexts.updateMessage(remoteApp: info.app, localApp: env.appVersion)
+                return DataTexts.pauseAlertMessage
             }
             guard let merged = SyncService.mergedReporting(remote: remote.payload, keepingDeviceFieldsOf: data),
                   merged.dropped == 0 else {
                 return DataTexts.syncAccountItemsUnreadable
             }
-            let remoteData = merged.data
             dataProblem = nil
-            applyRemote(remoteData)
+            applyRemote(merged.data)
             let ledger = env.ledger
             ledger.user = account.userID
             ledger.stamp = remote.stamp
             ledger.digest = SyncService.payload(data).map(SyncService.digest)
             ledger.dirty = false
             ledger.enabled = true
+            ledger.lastSync = Date()
+            dataIncident?.resolution = .downloaded
+            show(DataTexts.recoveryDownloaded, icon: "arrow.triangle.2.circlepath")
             objectWillChange.send()
             return nil
+        } catch is URLError {
+            return DataTexts.recoveryOffline
         } catch {
             return (error as? LocalizedError)?.errorDescription ?? DataTexts.recoveryOffline
         }
@@ -192,6 +266,7 @@ extension AppStore {
         guard outcome.problem != .locked else { return }
         dataProblem = outcome.problem
         droppedOnLoad = outcome.dropped
+        recordLoad(outcome)
         if let loaded = outcome.data {
             applyingRemote = true // no cuenta como cambio tuyo
             data = loaded

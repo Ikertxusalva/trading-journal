@@ -8,99 +8,192 @@ import Foundation
 // Archivos → En mi iPhone → Life OS → Copias; en Ajustes la sección es «Copia de seguridad».
 //
 // Los textos sin marca son los aprobados por el fundador (redactados por dev-ux).
-// Los marcados `// TEXTO PROVISIONAL` los redactó dev-mobile y falta sustituirlos
-// por el texto aprobado.
+// Los marcados `// TEXTO PROVISIONAL` no tienen todavía texto aprobado.
 
 enum DataTexts {
-    // MARK: Sincronización
+    // MARK: Fechas y recuentos
 
-    // TEXTO PROVISIONAL
-    static let syncForeignRow = "Tu cuenta devolvió datos que no son tuyos. No se ha tocado nada en este iPhone."
+    private static let shortMonths = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic"]
+    private static let longMonths = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+                                     "septiembre", "octubre", "noviembre", "diciembre"]
 
-    // TEXTO PROVISIONAL
-    static let syncAccountItemsUnreadable = "Hay datos en tu cuenta que este iPhone no puede abrir. "
-        + "No se ha bajado ni subido nada; prueba a actualizar Life OS."
-
-    // MARK: Versión más nueva en tu cuenta (A5)
-
-    static let pauseCardLabel = "SINCRONIZACIÓN EN PAUSA"
-    static let pauseCardTitle = "Actualiza Life OS"
-    // TEXTO PROVISIONAL
-    static func updateMessage(remoteApp: String?, localApp: String) -> String {
-        let remote = remoteApp.map { "Tu cuenta tiene datos de Life OS \($0) (aquí \(localApp))." }
-            ?? "Tu cuenta tiene datos de una versión más nueva de Life OS (aquí \(localApp))."
-        return remote + " Hasta que actualices no se toca tu cuenta; lo que hagas se guarda en este iPhone."
-    }
-    static let pauseHowTo = "Cómo actualizar"
-    static let pauseNotNow = "Ahora no"
-    // TEXTO PROVISIONAL
-    static let pauseHowToMessage = "Instala la última versión de Life OS en este iPhone, igual que la instalaste "
-        + "(la .ipa más reciente con Sideloadly o AltStore). Tus datos se quedan en el iPhone y la sincronización "
-        + "se reanuda sola al abrir la app actualizada."
-    static let pauseSettingsStatus = "En pausa: actualiza Life OS para sincronizar"
-    static let pauseAlertTitle = "Actualiza Life OS"
-    // TEXTO PROVISIONAL
-    static let ok = "Vale"
-
-    // MARK: Elementos sueltos ilegibles (A4)
-
-    static func droppedItems(_ n: Int) -> String {
-        n == 1 ? "No se pudo abrir 1 elemento. El resto de tus datos está bien."
-               : "No se pudieron abrir \(n) elementos. El resto de tus datos está bien."
+    private static func parts(_ date: Date) -> (day: Int, month: Int, time: String) {
+        let c = Calendar.app.dateComponents([.day, .month, .hour, .minute], from: date)
+        return (c.day ?? 1, (c.month ?? 1) - 1, String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0))
     }
 
-    /// Nombre legible de cada lista (para Diagnóstico).
-    // TEXTO PROVISIONAL
-    static func fieldName(_ key: String) -> String {
-        switch key {
-        case "events": "eventos"
-        case "reminders": "recordatorios"
-        case "habits": "hábitos"
-        case "routines": "rutinas"
-        case "challenges": "retos"
-        case "templates": "plantillas de entreno"
-        case "sessions": "entrenos"
-        case "bodyWeights": "pesos"
-        case "customExercises": "ejercicios propios"
-        case "days": "días"
-        case "usage": "uso del móvil"
-        case "appCategories": "categorías de apps"
-        case "detoxSessions": "desconexiones"
-        case "weeks": "revisiones semanales"
-        default: key
+    /// «20 dic»
+    static func shortDay(_ date: Date) -> String {
+        let p = parts(date)
+        return "\(p.day) \(shortMonths[p.month])"
+    }
+
+    /// «20 dic 21:14»
+    static func shortDayTime(_ date: Date) -> String { "\(shortDay(date)) \(parts(date).time)" }
+
+    /// «20 dic a las 21:14»
+    static func shortDayAtTime(_ date: Date) -> String { "\(shortDay(date)) a las \(parts(date).time)" }
+
+    /// «20 de diciembre a las 21:14» (VoiceOver)
+    static func longDayAtTime(_ date: Date) -> String {
+        let p = parts(date)
+        return "\(p.day) de \(longMonths[p.month]) a las \(p.time)"
+    }
+
+    /// «hace 2 horas»
+    static func relative(_ date: Date, now: Date = Date()) -> String {
+        let f = RelativeDateTimeFormatter()
+        f.locale = Locale(identifier: "es_ES")
+        f.unitsStyle = .full
+        return f.localizedString(for: date, relativeTo: now)
+    }
+
+    private static func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
+
+    /// Lo que tiene una copia: «34 eventos, 6 hábitos, 52 entrenos» (o «… y 52 entrenos» para VoiceOver).
+    static func contents(events: Int, habits: Int, sessions: Int, spoken: Bool = false) -> String {
+        let items = [count(events, "evento", "eventos"), count(habits, "hábito", "hábitos"), count(sessions, "entreno", "entrenos")]
+        return spoken ? items.dropLast().joined(separator: ", ") + " y " + items.last! : items.joined(separator: ", ")
+    }
+
+    // MARK: Aviso 1 · No se pudieron abrir tus datos
+
+    static let recoveryTitle = "No se pudieron abrir tus datos"
+    static let recoveryBodySignedIn = "El archivo con tus datos de este iPhone está dañado. Life OS lo ha guardado aparte, "
+        + "sin borrarlo, y no ha cambiado nada en tu cuenta. Elige cómo quieres seguir."
+    static let recoveryBody = "El archivo con tus datos de este iPhone está dañado. Life OS lo ha guardado aparte, "
+        + "sin borrarlo. Elige cómo quieres seguir."
+    static let recoveryNoCopies = "No hay copias en este iPhone. Si tienes una en iCloud Drive o en Archivos, ábrela. "
+        + "Si no, empieza de cero."
+    static let recoveryMostRecent = "MÁS RECIENTE"
+    static let recoveryMostRecentSpoken = "La más reciente."
+
+    static let recoveryRestoreLatest = "Restaurar la última copia"
+    static func recoveryBackupDetail(date: Date, events: Int, habits: Int, sessions: Int) -> String {
+        "Copia del \(shortDayAtTime(date)) · \(contents(events: events, habits: habits, sessions: sessions)). "
+            + "Se pierde lo que cambiaste después."
+    }
+    static func recoveryBackupSpoken(date: Date, events: Int, habits: Int, sessions: Int, mostRecent: Bool) -> String {
+        "\(recoveryRestoreLatest), del \(longDayAtTime(date)). "
+            + "\(contents(events: events, habits: habits, sessions: sessions, spoken: true))."
+            + (mostRecent ? " \(recoveryMostRecentSpoken)" : "")
+    }
+
+    static let recoveryFromAccount = "Descargar desde tu cuenta"
+    static func recoveryAccountDetail(lastSync: Date, now: Date = Date()) -> String {
+        "Sincronizado por última vez \(relative(lastSync, now: now))"
+    }
+
+    static let recoveryOtherCopy = "Elegir otra copia…"
+    static let recoveryPickFile = "Buscar en Archivos…"
+    static let recoveryPickFilePrimary = "Buscar una copia en Archivos…"
+    static let recoveryStartFresh = "Empezar de cero"
+    static let cancel = "Cancelar"
+
+    static let recoveryRestoring = "Restaurando…"
+    static let recoveryDownloading = "Descargando…"
+    static let recoveryCopyFailed = "Esa copia tampoco se puede abrir. Prueba con otra o descarga desde tu cuenta."
+    static let recoveryOffline = "No hay conexión. Comprueba el wifi o los datos móviles y vuelve a intentarlo."
+    static let recoveryRetryDownload = "Reintentar"
+    static func recoveryRestored(_ date: Date) -> String { "Copia del \(shortDay(date)) restaurada" }
+    static let recoveryDownloaded = "Datos descargados de tu cuenta"
+
+    static let recoveryStartFreshConfirmTitle = "¿Empezar de cero?"
+    static let recoveryStartFreshConfirmMessage = "Life OS se abrirá vacío. Tus copias no se borran y el archivo dañado "
+        + "se queda en Archivos → En mi iPhone → Life OS → Copias."
+    static let recoveryStartFreshConfirmSignedIn = "La sincronización se desactiva en este iPhone para no vaciar tu cuenta."
+
+    /// Diagnóstico, fila «Datos guardados».
+    static func incidentStatus(_ incident: DataIncident) -> String {
+        var text = "No se pudieron abrir el \(shortDayTime(incident.date)) · guardados aparte en Copias como \(incident.setAsideName)"
+        switch incident.resolution {
+        case .restored(let backupDate): text += " · restaurada la copia del \(shortDayTime(backupDate))"
+        case .downloaded: text += " · descargados de tu cuenta"
+        case .startedFresh: text += " · empezado de cero"
+        case nil: break
         }
+        return text
     }
 
-    // MARK: Archivo dañado (A4)
-
-    static let recoveryTitle = "No se pudieron leer tus datos"
-    // TEXTO PROVISIONAL
-    static func recoveryMessage(setAsideName: String) -> String {
-        "El archivo de tus datos está dañado. Lo hemos guardado aparte, sin borrarlo, como «\(setAsideName)» en "
-            + "Archivos → En mi iPhone → Life OS → Copias. Mientras eliges qué hacer no se sube nada a tu cuenta."
-    }
     // TEXTO PROVISIONAL
     static let recoveryLockedMessage = "Life OS no ha podido leer tus datos ahora mismo. Siguen en su sitio y no se va a escribir "
         + "nada encima. Desbloquea el iPhone y vuelve a intentarlo."
     // TEXTO PROVISIONAL
     static let recoveryRetry = "Volver a intentarlo"
     // TEXTO PROVISIONAL
-    static func recoveryRestoreLatest(_ day: String) -> String { "Restaurar la copia del \(day)" }
-    static let recoveryFromAccount = "Descargar desde tu cuenta"
-    static let recoveryPickFile = "Buscar en Archivos…"
-    static let recoveryStartFresh = "Empezar de cero"
-    // TEXTO PROVISIONAL
-    static let recoveryStartFreshConfirmTitle = "¿Empezar de cero?"
-    // TEXTO PROVISIONAL
-    static let recoveryStartFreshConfirmMessage = "Life OS se abrirá sin datos. El archivo dañado sigue en Copias."
-    // TEXTO PROVISIONAL
-    static let recoveryStartFreshConfirmMessageSignedIn = "Life OS se abrirá sin datos. El archivo dañado sigue en Copias. "
-        + "Para no vaciar tu cuenta, la sincronización se desactiva en este iPhone (puedes volver a activarla en Ajustes → Cuenta)."
-    static let recoveryPickFileInvalid = "Ese archivo no es una copia de Life OS que se pueda abrir."
-    // TEXTO PROVISIONAL
     static let recoveryNoAccount = "No hay ninguna sesión iniciada."
     // TEXTO PROVISIONAL
     static let recoveryAccountEmpty = "Tu cuenta no tiene datos guardados."
+
+    // MARK: Aviso 2 · Sincronización en pausa
+
+    static let pauseCardLabel = "SINCRONIZACIÓN EN PAUSA"
+    static let pauseCardTitle = "Actualiza Life OS"
+    static let pauseCardBody = "Tu cuenta tiene datos de una versión más nueva de Life OS, seguramente de otro dispositivo. "
+        + "Para que no se pierda nada, este iPhone no sincronizará hasta que actualices. "
+        + "Puedes seguir usando la app: lo que hagas se guarda en este iPhone."
+    static let pauseCardSpoken = "Sincronización en pausa. Actualiza Life OS: tu cuenta tiene datos de una versión más nueva."
+    static let pauseHowTo = "Cómo actualizar"
+    static let pauseNotNow = "Ahora no"
+    static let pauseSettingsStatus = "En pausa: actualiza Life OS para sincronizar"
+    static let pauseAlertTitle = "Actualiza Life OS para sincronizar"
+    static let pauseAlertMessage = "Tu cuenta tiene datos de una versión más nueva. Este iPhone no los toca hasta que actualices."
+    static let howToTitle = "Cómo actualizar"
+    static let howToMessage = "Instala la última versión de Life OS encima de esta, igual que la instalaste la primera vez. "
+        + "Tus datos se conservan."
+    static let ok = "Vale"
+    static let syncResumed = "Sincronización reanudada"
+
+    /// Diagnóstico, fila «Sincronización».
+    static func pauseStatus(_ pause: SyncPause, localApp: String) -> String {
+        let since = "En pausa desde el \(shortDayTime(pause.since)): tu cuenta tiene datos de "
+        return since + (pause.remoteApp.map { "Life OS \($0) (aquí \(localApp))" } ?? "una versión más nueva")
+    }
+
+    // MARK: Aviso 3 · Elementos sueltos que no se pudieron abrir
+
+    static func droppedItems(_ n: Int) -> String {
+        n == 1 ? "No se pudo abrir 1 elemento. El resto de tus datos está bien."
+               : "No se pudieron abrir \(n) elementos. El resto de tus datos está bien."
+    }
+
+    /// Diagnóstico, fila «Datos guardados».
+    static func dropStatus(_ report: DropReport) -> String {
+        let total = report.counts.values.reduce(0, +)
+        let detail = report.counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
+            .map { fieldName($0.key, count: $0.value) }.joined(separator: ", ")
+        return "Se leen bien · \(count(total, "elemento omitido", "elementos omitidos")) el \(shortDay(report.date)) (\(detail))"
+            + (report.keptOriginal ? " · original guardado en Copias" : "")
+    }
+
+    /// «2 recordatorios», «1 entreno»… Los de recordatorios y entrenos salen del texto aprobado;
+    // TEXTO PROVISIONAL (los nombres del resto de tipos)
+    static func fieldName(_ key: String, count n: Int) -> String {
+        let (one, many): (String, String) = switch key {
+        case "events": ("evento", "eventos")
+        case "reminders": ("recordatorio", "recordatorios")
+        case "habits": ("hábito", "hábitos")
+        case "routines": ("rutina", "rutinas")
+        case "challenges": ("reto", "retos")
+        case "templates": ("plantilla de entreno", "plantillas de entreno")
+        case "sessions": ("entreno", "entrenos")
+        case "bodyWeights": ("peso", "pesos")
+        case "customExercises": ("ejercicio propio", "ejercicios propios")
+        case "days": ("día", "días")
+        case "usage": ("día de uso del móvil", "días de uso del móvil")
+        case "appCategories": ("categoría de app", "categorías de apps")
+        case "detoxSessions": ("desconexión", "desconexiones")
+        case "weeks": ("revisión semanal", "revisiones semanales")
+        default: (key, key)
+        }
+        return count(n, one, many)
+    }
+
+    // MARK: Sincronización
+
     // TEXTO PROVISIONAL
-    static let recoveryOffline = "Sin conexión. Inténtalo de nuevo."
+    static let syncForeignRow = "Tu cuenta devolvió datos que no son tuyos. No se ha tocado nada en este iPhone."
+    // TEXTO PROVISIONAL
+    static let syncAccountItemsUnreadable = "Hay datos en tu cuenta que este iPhone no puede abrir. "
+        + "No se ha bajado ni subido nada; prueba a actualizar Life OS."
 }

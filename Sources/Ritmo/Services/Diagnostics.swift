@@ -106,7 +106,12 @@ enum Diagnostics {
         r.info("Versión de Life OS", "\(version) (\(build)) · iOS \(UIDevice.current.systemVersion)")
 
         if let url = store.dataFileURL {
-            if let raw = try? Data(contentsOf: url) {
+            let recent: (Date) -> Bool = { Date().timeIntervalSince($0) < DataRecords.shownFor }
+            if let incident = store.dataIncident, recent(incident.date) {
+                r.info("Datos guardados", DataTexts.incidentStatus(incident), warning: true)
+            } else if let report = store.dropReport, recent(report.date) {
+                r.info("Datos guardados", DataTexts.dropStatus(report), warning: true)
+            } else if let raw = try? Data(contentsOf: url) {
                 let ok = (try? JSONDecoder().decode(AppData.self, from: raw)) != nil
                 let kb = ByteCountFormatter.string(fromByteCount: Int64(raw.count), countStyle: .file)
                 r.info("Datos guardados", ok ? "Se leen bien · \(kb)" : "El archivo no se puede leer", warning: !ok)
@@ -120,18 +125,8 @@ enum Diagnostics {
         } else {
             r.info("Datos guardados", "Modo de prueba: los datos están solo en memoria")
         }
-        switch store.dataProblem {
-        case .unreadable(let url):
-            r.info("Al abrir", "El archivo no se pudo leer y está apartado en Copias como «\(url.lastPathComponent)»", warning: true)
-        case .locked:
-            r.info("Al abrir", "El archivo no se pudo leer; no se escribe encima", warning: true)
-        case nil:
-            break
-        }
-        if !store.droppedOnLoad.isEmpty {
-            let detail = store.droppedOnLoad.sorted { $0.key < $1.key }
-                .map { "\($0.value) \(DataTexts.fieldName($0.key))" }.joined(separator: " · ")
-            r.info("Elementos descartados al abrir", detail + " (el original está en Copias)", warning: true)
+        if let pause = store.syncState.paused {
+            r.info("Sincronización", DataTexts.pauseStatus(pause, localApp: AppStore.appVersion), warning: true)
         }
         let d = store.data
         r.info("Contenido", "\(d.events.count) eventos · \(d.reminders.count) recordatorios · \(d.habits.count) hábitos · "
@@ -1433,6 +1428,7 @@ enum Diagnostics {
         r.equal(AppData.decodeReporting(brokenDay).map { ($0.0.days.count, $0.1.total) }.map { "\($0.0)/\($0.1)" }, "1/1",
                 "En los diccionarios (días, semanas…) también se descarta solo el ilegible")
         r.equal(DataTexts.droppedItems(1), "No se pudo abrir 1 elemento. El resto de tus datos está bien.", "El aviso va en singular con 1")
+        recoveryTextChecks(r)
         r.expect(DataTexts.droppedItems(3).hasPrefix("No se pudieron abrir 3 elementos"), "Y en plural con varios")
 
         let fm = FileManager.default
@@ -1489,6 +1485,45 @@ enum Diagnostics {
         r.expect(partial.keptOriginal.flatMap { try? Data(contentsOf: $0) } == broken,
                  "Antes de reescribirlo se guarda el original en Copias")
         r.expect(!AppStore.startingData(for: partial).seed, "Y no se siembran datos de ejemplo")
+    }
+
+    /// Los textos aprobados de los avisos, con fechas y recuentos reales.
+    private static func recoveryTextChecks(_ r: DiagnosticRecorder) {
+        let copy = Calendar.app.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 21, minute: 14))!
+        let crash = Calendar.app.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 9, minute: 2))!
+        r.equal(DataTexts.recoveryBackupDetail(date: copy, events: 34, habits: 6, sessions: 52),
+                "Copia del 20 dic a las 21:14 · 34 eventos, 6 hábitos, 52 entrenos. Se pierde lo que cambiaste después.",
+                "La opción de restaurar dice la fecha y lo que tiene la copia")
+        r.equal(DataTexts.contents(events: 1, habits: 1, sessions: 1), "1 evento, 1 hábito, 1 entreno", "Los recuentos van en singular con 1")
+        r.equal(DataTexts.recoveryBackupSpoken(date: copy, events: 34, habits: 6, sessions: 52, mostRecent: true),
+                "Restaurar la última copia, del 20 de diciembre a las 21:14. 34 eventos, 6 hábitos y 52 entrenos. La más reciente.",
+                "VoiceOver lee cada opción como un solo botón")
+        r.equal(DataTexts.recoveryAccountDetail(lastSync: copy, now: copy.addingTimeInterval(2 * 3600)),
+                "Sincronizado por última vez hace 2 horas", "La opción de tu cuenta dice cuándo se sincronizó")
+        r.expect(AppStore.accountIsMoreRecent(backup: copy, lastSync: copy.addingTimeInterval(60))
+                 && !AppStore.accountIsMoreRecent(backup: copy, lastSync: copy.addingTimeInterval(-60))
+                 && !AppStore.accountIsMoreRecent(backup: copy, lastSync: nil)
+                 && AppStore.accountIsMoreRecent(backup: nil, lastSync: copy),
+                 "La opción principal es la más reciente entre la última copia y tu cuenta")
+        var incident = DataIncident(date: crash, setAsideName: "LifeOS-no-se-pudo-abrir-2026-12-21.json", resolution: .restored(backupDate: copy))
+        r.equal(DataTexts.incidentStatus(incident),
+                "No se pudieron abrir el 21 dic 09:02 · guardados aparte en Copias como LifeOS-no-se-pudo-abrir-2026-12-21.json · restaurada la copia del 20 dic 21:14",
+                "Diagnóstico cuenta qué pasó y cómo se resolvió")
+        incident.resolution = .downloaded
+        let downloaded = DataTexts.incidentStatus(incident)
+        incident.resolution = .startedFresh
+        r.expect(downloaded.hasSuffix(" · descargados de tu cuenta") && DataTexts.incidentStatus(incident).hasSuffix(" · empezado de cero"),
+                 "También si se descargó de tu cuenta o se empezó de cero")
+        r.equal(DataTexts.dropStatus(DropReport(date: crash, counts: ["reminders": 2, "sessions": 1], keptOriginal: true)),
+                "Se leen bien · 3 elementos omitidos el 21 dic (2 recordatorios, 1 entreno) · original guardado en Copias",
+                "Diagnóstico dice qué elementos se omitieron, por tipo")
+        let s = fresh()
+        s.recordLoad(DataLoadOutcome(data: AppData(), dropped: ["reminders": 1], keptOriginal: URL(fileURLWithPath: "/x")), now: crash)
+        r.equal(s.dropReport, DropReport(date: crash, counts: ["reminders": 1], keptOriginal: true), "Los elementos omitidos se apuntan al abrir")
+        s.pendingDataNotice = DataTexts.droppedItems(1)
+        s.showPendingDataNotice()
+        r.expect(s.toast?.icon == "exclamationmark.circle" && s.pendingDataNotice == nil,
+                 "El aviso de elementos omitidos sale una vez, con su icono")
     }
 
     /// A5 · Versión del formato guardado.
@@ -1580,12 +1615,20 @@ enum Diagnostics {
         await s.syncNow()
         r.expect(fake.uploads.isEmpty, "Con datos más nuevos en tu cuenta no se sube nada encima")
         r.equal(s.data.userName, "Cambio aquí", "Ni se bajan: tus datos de aquí siguen igual")
-        r.equal(s.syncState.paused, SyncPause(remoteFormat: AppData.currentFormatVersion + 1, remoteApp: "9.1"),
-                "La sincronización queda en pausa con la versión de tu cuenta")
+        r.expect(s.syncState.paused?.remoteFormat == AppData.currentFormatVersion + 1 && s.syncState.paused?.remoteApp == "9.1",
+                 "La sincronización queda en pausa con la versión de tu cuenta")
+        let since = s.syncState.paused?.since
+        await s.syncNow()
+        r.expect(since != nil && s.syncState.paused?.since == since, "Al volver a comprobar se conserva desde cuándo está en pausa")
         r.expect(s.syncEnvironment?.ledger.pause != nil && s.syncEnvironment?.ledger.dirty == true,
                  "La pausa se recuerda y lo hecho aquí queda pendiente de subir")
-        r.equal(DataTexts.updateMessage(remoteApp: "9.1", localApp: "3.2").hasPrefix("Tu cuenta tiene datos de Life OS 9.1 (aquí 3.2)."),
-                true, "El aviso dice qué versión hay en tu cuenta y cuál aquí")
+        let t = Calendar.app.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 9, minute: 2))!
+        r.equal(DataTexts.pauseStatus(SyncPause(remoteFormat: 2, remoteApp: "3.4", since: t), localApp: "3.2"),
+                "En pausa desde el 21 dic 09:02: tu cuenta tiene datos de Life OS 3.4 (aquí 3.2)",
+                "Diagnóstico dice desde cuándo está en pausa y qué versión hay en tu cuenta")
+        r.equal(DataTexts.pauseStatus(SyncPause(remoteFormat: 2, remoteApp: nil, since: t), localApp: "3.2"),
+                "En pausa desde el 21 dic 09:02: tu cuenta tiene datos de una versión más nueva",
+                "Y si no se sabe la versión, lo dice sin ella")
 
         let now = Date()
         r.expect(s.showsSyncPauseCard(now: now), "Inicio muestra la tarjeta «Sincronización en pausa»")
@@ -1599,6 +1642,7 @@ enum Diagnostics {
         await s.syncNow()
         r.expect(s.syncState.paused == nil && s.syncEnvironment?.ledger.pause == nil,
                  "Cuando la cuenta vuelve a ser legible la pausa se quita sola")
+        r.equal(s.toast?.message, DataTexts.syncResumed, "Al reanudarse se avisa «Sincronización reanudada»")
 
         // «Descargar desde tu cuenta» tampoco baja datos más nuevos.
         let recFake = FakeSyncTransport()
@@ -1636,17 +1680,22 @@ enum Diagnostics {
                  "Con el archivo dañado sin resolver no se sincroniza nada")
         r.expect(!s.backUpNow(), "Ni se escriben copias de seguridad")
 
+        s.dataIncident = DataIncident(date: Date(), setAsideName: "x.json", resolution: nil)
         let fromAccount = await s.resolveDataProblemFromAccount()
         r.expect(fromAccount == nil && s.dataProblem == nil && s.data.userName == "En tu cuenta" && fake.uploads.isEmpty,
                  "«Descargar desde tu cuenta» trae tus datos sin subir nada", fromAccount ?? s.data.userName)
+        r.expect(s.dataIncident?.resolution == .downloaded && s.toast?.message == DataTexts.recoveryDownloaded,
+                 "Se avisa «Datos descargados de tu cuenta» y Diagnóstico lo recuerda")
 
         let freshFake = FakeSyncTransport()
         let f = syncedStore(freshFake)
         f.dataProblem = .unreadable(setAside: aside)
+        f.dataIncident = DataIncident(date: Date(), setAsideName: "x.json", resolution: nil)
         f.resolveDataProblemStartingFresh()
         await f.syncNow()
         r.expect(f.dataProblem == nil && f.data.habits.isEmpty && f.syncEnvironment?.ledger.enabled == false && freshFake.uploads.isEmpty,
                  "«Empezar de cero» con cuenta desactiva la sincronización y no vacía tu cuenta")
+        r.equal(f.dataIncident?.resolution, .startedFresh, "Diagnóstico recuerda que se empezó de cero")
 
         let restoreFake = FakeSyncTransport()
         let b = syncedStore(restoreFake)
@@ -1654,9 +1703,20 @@ enum Diagnostics {
         var backup = AppData()
         backup.userName = "Copia"
         backup.habits = [Habit(name: "De la copia")]
-        b.resolveDataProblem(restoring: backup)
+        let copyDate = Calendar.app.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 21, minute: 14))!
+        b.dataIncident = DataIncident(date: Date(), setAsideName: "x.json", resolution: nil)
+        b.resolveDataProblem(restoring: backup, backupDate: copyDate)
         r.expect(b.dataProblem == nil && b.data.userName == "Copia" && b.canSync,
                  "Restaurar una copia resuelve el problema y vuelve a permitir sincronizar")
+        r.equal(b.toast?.message, "Copia del 20 dic restaurada", "Al restaurar se avisa de qué copia se usó")
+        r.equal(b.dataIncident?.resolution, .restored(backupDate: copyDate), "Diagnóstico recuerda que se restauró una copia")
+
+        // Sin conexión: se dice así y el problema sigue sin resolver.
+        let off = syncStore(OfflineTransport())
+        off.dataProblem = .unreadable(setAside: aside)
+        let offMessage = await off.resolveDataProblemFromAccount()
+        r.expect(offMessage == DataTexts.recoveryOffline && off.dataProblem != nil,
+                 "Sin conexión, «Descargar desde tu cuenta» lo dice y no resuelve nada", offMessage ?? "nada")
     }
 
     /// Almacén ya sincronizado con `fake` (versión «s0» con `name` en ambos lados).
@@ -1870,5 +1930,14 @@ final class FakeSyncTransport: SyncTransport {
         let stamp = "subida-\(counter)"
         remote = SyncService.Remote(payload: payload, stamp: stamp, updatedAt: Date())
         return stamp
+    }
+}
+
+/// Simula no tener conexión: la red falla con «sin internet».
+@MainActor
+final class OfflineTransport: SyncTransport {
+    func fetch(userID: String, token: String) async throws -> SyncService.Remote? { throw URLError(.notConnectedToInternet) }
+    func upload(_ payload: Data, userID: String, device: String, token: String) async throws -> String {
+        throw URLError(.notConnectedToInternet)
     }
 }

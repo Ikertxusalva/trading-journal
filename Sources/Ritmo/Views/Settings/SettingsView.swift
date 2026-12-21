@@ -238,6 +238,7 @@ struct AccountSection: View {
     @ObservedObject private var auth = AuthService.shared
     @State private var confirmSignOut = false
     @State private var showPausedAlert = false
+    @State private var showHowTo = false
 
     private var syncStatus: String {
         if store.syncState.running { return "Sincronizando…" }
@@ -261,13 +262,17 @@ struct AccountSection: View {
                             .foregroundStyle(store.syncState.error == nil && store.syncState.paused == nil
                                              ? Theme.textSecondary : Theme.warning)
                         Spacer()
-                        Button("Sincronizar ahora") {
-                            Task {
-                                await store.syncNow()
-                                if store.syncState.paused != nil { showPausedAlert = true }
+                        if store.syncState.paused != nil {
+                            Button(DataTexts.pauseHowTo) { showHowTo = true }
+                        } else {
+                            Button("Sincronizar ahora") {
+                                Task {
+                                    await store.syncNow()
+                                    if store.syncState.paused != nil { showPausedAlert = true }
+                                }
                             }
+                            .disabled(store.syncState.running)
                         }
-                        .disabled(store.syncState.running)
                     }
                 }
                 Button("Cerrar sesión", role: .destructive) { confirmSignOut = true }
@@ -293,10 +298,12 @@ struct AccountSection: View {
                                  : "Entra con Apple o con tu correo para tener tu cuenta de Life OS.")
         }
         .alert(DataTexts.pauseAlertTitle, isPresented: $showPausedAlert) {
+            Button(DataTexts.pauseHowTo) { showHowTo = true }
             Button(DataTexts.ok, role: .cancel) {}
         } message: {
-            Text(DataTexts.updateMessage(remoteApp: store.syncState.paused?.remoteApp, localApp: AppStore.appVersion))
+            Text(DataTexts.pauseAlertMessage)
         }
+        .sheet(isPresented: $showHowTo) { HowToUpdateSheet() }
     }
 }
 
