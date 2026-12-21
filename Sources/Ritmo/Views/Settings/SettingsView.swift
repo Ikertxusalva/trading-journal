@@ -249,10 +249,12 @@ struct AccountSection: View {
     @State private var confirmSignOut = false
     @State private var showPausedAlert = false
     @State private var showHowTo = false
+    @State private var showConflict = false
 
     private var syncStatus: String {
         if store.syncState.running { return "Sincronizando…" }
         if store.syncState.paused != nil { return DataTexts.pauseSettingsStatus }
+        if store.syncState.conflict != nil { return DataTexts.conflictSettingsStatus }
         if let e = store.syncState.error { return e }
         guard let d = store.lastSyncDate else { return "Aún no se ha sincronizado" }
         return "Sincronizado " + d.formatted(.relative(presentation: .named))
@@ -270,15 +272,19 @@ struct AccountSection: View {
                         Text(syncStatus)
                             .font(.footnote)
                             .foregroundStyle(store.syncState.error == nil && store.syncState.paused == nil
-                                             ? Theme.textSecondary : Theme.warning)
+                                             && store.syncState.conflict == nil ? Theme.textSecondary : Theme.warning)
                         Spacer()
                         if store.syncState.paused != nil {
                             Button(DataTexts.pauseHowTo) { showHowTo = true }
+                        } else if store.syncState.conflict != nil {
+                            Button(DataTexts.conflictChoose) { showConflict = true }
+                                .accessibilityIdentifier("settings.syncConflict")
                         } else {
                             Button("Sincronizar ahora") {
                                 Task {
                                     await store.syncNow()
                                     if store.syncState.paused != nil { showPausedAlert = true }
+                                    if store.syncState.conflict != nil { showConflict = true }
                                 }
                             }
                             .disabled(store.syncState.running)
@@ -314,6 +320,7 @@ struct AccountSection: View {
             Text(DataTexts.pauseAlertMessage)
         }
         .sheet(isPresented: $showHowTo) { HowToUpdateSheet() }
+        .sheet(isPresented: $showConflict) { SyncConflictSheet() }
     }
 }
 

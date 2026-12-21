@@ -8,10 +8,11 @@ import CryptoKit
 // escribir las de otros y, además, la app pide solo su fila y rechaza cualquier
 // otra). Se sube al cambiar algo y se baja al abrir la app.
 // No se comparan relojes. Si solo cambió un lado, gana ese. Si cambiaron los
-// dos (otro dispositivo subió y aquí hay cambios sin subir), se suben los de
-// aquí y la versión que había en tu cuenta se guarda antes en Copias
-// (`LifeOS-cuenta-sustituida-…`). Al bajar, lo de aquí se guarda antes en
-// Copias (`LifeOS-antes-de-sincronizar-…`). Ver `decide` y `syncPass`.
+// dos (hay cambios tuyos sin subir y tu cuenta cambió desde otro dispositivo),
+// la sincronización se pausa en este iPhone y se pregunta qué versión conservar;
+// la otra se guarda en Copias. Los cambios que hace la app sola no cuentan.
+// Al bajar, lo de aquí se guarda antes en Copias (`LifeOS-antes-de-sincronizar-…`).
+// Ver `decide`, `syncPass` y `resolveSyncConflict`.
 // Lo propio de cada dispositivo (Salud y Tiempo de uso) no se sube.
 
 enum SyncService {
@@ -20,6 +21,8 @@ enum SyncService {
         /// Marca del servidor tal cual (texto), para saber si cambió.
         var stamp: String
         var updatedAt: Date
+        /// Dispositivo que subió esta versión (si lo apuntó).
+        var device: String? = nil
     }
 
     enum SyncError: LocalizedError {
@@ -118,9 +121,9 @@ enum SyncService {
     /// - knownStamp: la última versión de la cuenta que este dispositivo conoce (nil = nunca sincronizó).
     /// - dirty: hay cambios aquí sin subir.
     ///
-    /// Nunca se baja encima de cambios sin subir: si los dos lados cambiaron, se
-    /// suben los de aquí y la versión que había en tu cuenta se guarda en Copias
-    /// (y el otro dispositivo guarda la suya en sus Copias al recibir estos datos).
+    /// Nunca se baja encima de cambios sin subir. Si los dos lados cambiaron de verdad,
+    /// `syncPass` pausa y pregunta antes de llegar aquí; si llega con la cuenta cambiada
+    /// y cambios aquí es que la cuenta solo cambió de marca (mismo contenido que se conocía).
     static func decide(remoteStamp: String?, knownStamp: String?, dirty: Bool,
                        localItems: Int, remoteItems: Int) -> Decision {
         guard let remoteStamp else { return localItems > 0 || dirty ? .upload : .nothing }
@@ -184,7 +187,7 @@ enum SyncService {
     }
 
     static func fetch(userID: String, token: String, session: URLSession = .shared) async throws -> Remote? {
-        let req = request(readPath(select: "user_id,data,updated_at", userID: userID), token: token)
+        let req = request(readPath(select: "user_id,data,updated_at,device", userID: userID), token: token)
         let (data, response) = try await session.data(for: req)
         try check(response, data)
         guard let rows = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { throw SyncError.invalidResponse }
@@ -193,7 +196,7 @@ enum SyncService {
               let payload = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else {
             throw SyncError.invalidResponse
         }
-        return Remote(payload: payload, stamp: stamp, updatedAt: parseDate(stamp) ?? Date())
+        return Remote(payload: payload, stamp: stamp, updatedAt: parseDate(stamp) ?? Date(), device: row["device"] as? String)
     }
 
     /// Sube los datos (crea o sustituye la fila del usuario). Devuelve la marca nueva.

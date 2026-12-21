@@ -129,6 +129,9 @@ enum Diagnostics {
         if let pause = store.syncState.paused {
             r.info("Sincronización", DataTexts.pauseStatus(pause, localApp: AppStore.appVersion), warning: true)
         }
+        if let conflict = store.syncState.conflict {
+            r.info("Sincronización", DataTexts.conflictStatus(conflict), warning: true)
+        }
         let d = store.data
         r.info("Contenido", "\(d.events.count) eventos · \(d.reminders.count) recordatorios · \(d.habits.count) hábitos · "
                + "\(d.routines.count) rutinas · \(d.templates.count) plantillas · \(d.sessions.count) entrenos")
@@ -1692,6 +1695,7 @@ enum Diagnostics {
 
     private static func syncChecks(_ r: DiagnosticRecorder) async {
         await automaticChangeChecks(r)
+        await conflictChecks(r)
         await autoSyncChecks(r)
         await snapshotChecks(r)
         await ownRowChecks(r)
@@ -1731,8 +1735,8 @@ enum Diagnostics {
                  "Un iPhone viejo que al abrirse solo pasa «Mañana» a «Hoy» no pisa tu cuenta", "subidas \(old.uploads.count)")
         r.expect(o.data.userName == "Desde otro iPhone" && o.data.reminders.first?.title == "Llamar a Ana",
                  "Se baja lo de tu cuenta", o.data.userName)
-        r.expect(o.data.reminders.first?.bucket == .today,
-                 "Y el paso de «Mañana» a «Hoy» se vuelve a aplicar encima")
+        r.expect(o.data.reminders.first?.bucket == .today && o.syncState.conflict == nil,
+                 "Y el paso de «Mañana» a «Hoy» se vuelve a aplicar encima, sin preguntar nada")
 
         // Un cambio automático durante la subida no obliga a subir otra vez.
         let up = FakeSyncTransport()
@@ -1783,6 +1787,122 @@ enum Diagnostics {
                  "Se recuerda la hora del primer cambio sin subir")
         await sc.syncNow()
         r.expect(sc.syncEnvironment?.ledger.unsyncedSince == nil, "Y se olvida al subirlo")
+    }
+
+    /// Regla «Preguntar» · Cambios tuyos sin subir y tu cuenta cambió desde otro dispositivo.
+    private static func conflictChecks(_ r: DiagnosticRecorder) async {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("lifeos-conflicto-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: dir) }
+        func copies(_ prefix: String, _ base: URL) -> [URL] { Backup.snapshots(prefix: prefix, in: base.appendingPathComponent("Copias")) }
+        func name(_ payload: Data?) -> String? {
+            payload.flatMap { SyncService.merged(remote: $0, keepingDeviceFieldsOf: AppData()) }?.userName
+        }
+        func savedName(_ url: URL?) -> String? {
+            url.flatMap { try? Data(contentsOf: $0) }.flatMap { AppData.decodeReporting($0, dateStrategy: .iso8601)?.0.userName }
+        }
+        func conflicted(_ sub: String) -> (AppStore, FakeSyncTransport, URL) {
+            let base = dir.appendingPathComponent(sub)
+            let fake = FakeSyncTransport()
+            let s = syncedStore(fake, directory: base)
+            s.data.userName = "Cambio aquí"
+            var other = AppData()
+            other.userName = "Desde el iPad"
+            other.habits = [Habit(name: "Correr"), Habit(name: "Leer")]
+            fake.setRemote(other, stamp: "s1", device: "iPad de prueba")
+            return (s, fake, base)
+        }
+
+        // Un conflicto real pausa y no toca ni tu cuenta ni los datos de aquí.
+        let (s, fake, base) = conflicted("pausa")
+        let ledger = s.syncEnvironment!.ledger
+        let accountBefore = fake.remote?.payload
+        await s.syncNow()
+        r.expect(fake.uploads.isEmpty && fake.remote?.payload == accountBefore && fake.remote?.stamp == "s1",
+                 "Con cambios aquí y en tu cuenta no se sube nada: tu cuenta queda igual", "subidas \(fake.uploads.count)")
+        r.equal(s.data.userName, "Cambio aquí", "Ni se baja: tus datos de aquí siguen igual")
+        r.expect(s.syncState.conflict?.remoteStamp == "s1" && s.syncState.conflict?.remoteDevice == "iPad de prueba"
+                 && s.syncState.error == nil,
+                 "La sincronización queda en pausa preguntando qué versión conservar")
+        r.expect(copies(Backup.replacedAccountPrefix, base).isEmpty && copies(Backup.beforeSyncPrefix, base).isEmpty,
+                 "Hasta que eliges no se guarda ni se sustituye nada")
+        let since = s.syncState.conflict?.since
+        s.data.userName = "Sigo usando la app"
+        await s.syncNow()
+        r.expect(fake.uploads.isEmpty && s.data.userName == "Sigo usando la app" && s.syncState.conflict?.since == since
+                 && ledger.dirty,
+                 "Mientras no eliges puedes seguir usando la app: se guarda aquí y la pregunta sigue pendiente")
+        s.syncState.conflict = nil
+        s.restoreSyncPause()
+        r.expect(s.syncState.conflict?.remoteStamp == "s1" && ledger.conflictPayload == accountBefore,
+                 "La pregunta se recuerda al volver a abrir la app")
+        let v = s.syncConflictVersions()
+        r.expect(v?.thisDevice.habits == 1 && v?.account.habits == 2 && v?.account.device == "iPad de prueba"
+                 && v?.thisDevice.date != nil && v?.thisDevice.date == ledger.unsyncedSince,
+                 "La pregunta enseña las dos versiones: primer cambio sin subir, dispositivo y lo que tiene cada una")
+        let t = Calendar.app.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 9, minute: 2))!
+        r.equal(DataTexts.conflictAccountDetail(SyncVersionSummary(date: t, device: "iPad de Ana", events: 3, habits: 1, sessions: 0)),
+                "Desde iPad de Ana, el 21 dic a las 09:02 · 3 eventos, 1 hábito, 0 entrenos",
+                "La versión de tu cuenta dice desde qué dispositivo y cuándo")
+        r.equal(DataTexts.conflictThisDeviceDetail(SyncVersionSummary(date: t, device: nil, events: 1, habits: 2, sessions: 5)),
+                "Cambios desde el 21 dic a las 09:02 · 1 evento, 2 hábitos, 5 entrenos",
+                "La de este iPhone, desde cuándo hay cambios sin subir")
+        r.equal(DataTexts.conflictStatus(SyncConflict(remoteStamp: "x", remoteDevice: "iPad de Ana", remoteDate: t, since: t)),
+                "En pausa desde el 21 dic 09:02: hay cambios aquí y en tu cuenta (desde iPad de Ana); falta elegir qué versión conservar",
+                "Diagnóstico dice que la sincronización espera a que elijas")
+
+        // Si tu cuenta vuelve a cambiar mientras esperas, se pregunta por la más reciente.
+        var third = AppData()
+        third.userName = "Otra vez desde el iPad"
+        fake.setRemote(third, stamp: "s2", device: "iPad de prueba")
+        await s.syncNow()
+        r.expect(s.syncState.conflict?.remoteStamp == "s2" && s.syncState.conflict?.since == since && fake.uploads.isEmpty,
+                 "Si tu cuenta vuelve a cambiar mientras esperas, la pregunta enseña su versión más reciente")
+
+        // «Este iPhone»: tu cuenta va a Copias y se sube lo de aquí.
+        let accountNow = fake.remote?.payload
+        let keepHere = await s.resolveSyncConflict(keeping: .thisDevice)
+        let kept = copies(Backup.replacedAccountPrefix, base)
+        r.expect(keepHere == nil && kept.count == 1 && kept.first.flatMap { try? Data(contentsOf: $0) } == accountNow,
+                 "«Este iPhone»: antes se guarda en Copias la versión de tu cuenta", "\(kept.map(\.lastPathComponent))")
+        r.expect(name(fake.uploads.last) == "Sigo usando la app" && fake.uploads.count == 1 && s.syncState.conflict == nil
+                 && !ledger.dirty && ledger.conflictPayload == nil,
+                 "Y se sube lo de este iPhone, con lo que cambiaste mientras esperabas")
+
+        // «Tu cuenta»: lo de aquí va a Copias y se aplica la versión de tu cuenta.
+        let (a, af, abase) = conflicted("cuenta")
+        await a.syncNow()
+        let keepAccount = await a.resolveSyncConflict(keeping: .account)
+        let savedHere = copies(Backup.beforeSyncPrefix, abase)
+        r.expect(keepAccount == nil && savedHere.count == 1 && savedName(savedHere.first) == "Cambio aquí",
+                 "«Tu cuenta»: antes se guarda en Copias lo de este iPhone", "\(savedHere.map(\.lastPathComponent))")
+        r.expect(a.data.userName == "Desde el iPad" && a.data.habits.count == 2 && af.uploads.isEmpty
+                 && a.syncState.conflict == nil && a.syncEnvironment?.ledger.dirty == false
+                 && a.syncEnvironment?.ledger.stamp == "s1",
+                 "Y se aplica la versión de tu cuenta sin subir nada", a.data.userName)
+
+        // Si la otra versión no se puede guardar en Copias, no se aplica nada.
+        let (f, ff, fbase) = conflicted("sin-copias")
+        await f.syncNow()
+        let copiesPath = fbase.appendingPathComponent("Copias")
+        try? fm.removeItem(at: copiesPath)
+        try? fm.createDirectory(at: fbase, withIntermediateDirectories: true)
+        fm.createFile(atPath: copiesPath.path, contents: Data())
+        let failAccount = await f.resolveSyncConflict(keeping: .account)
+        let failHere = await f.resolveSyncConflict(keeping: .thisDevice)
+        r.expect(failAccount == DataTexts.conflictCopyFailed && failHere == DataTexts.conflictCopyFailed
+                 && f.data.userName == "Cambio aquí" && f.syncState.conflict != nil && ff.uploads.isEmpty,
+                 "Si la otra versión no se puede guardar en Copias, no se aplica nada y la pregunta sigue",
+                 "\(failAccount ?? "aplicado"), \(failHere ?? "aplicado"), \(f.data.userName), subidas \(ff.uploads.count)")
+
+        // Tu cuenta cambió solo de marca (mismo contenido que se conocía): no se pregunta.
+        let m = FakeSyncTransport()
+        let ms = syncedStore(m)
+        ms.data.userName = "Cambio"
+        m.remote = m.remote.map { SyncService.Remote(payload: $0.payload, stamp: "s1", updatedAt: Date()) }
+        await ms.syncNow()
+        r.expect(ms.syncState.conflict == nil && name(m.uploads.last) == "Cambio",
+                 "Si tu cuenta solo cambió de marca, sin otro contenido, no se pregunta y se sube")
     }
 
     /// A5 · Tu cuenta tiene datos de una versión más nueva de Life OS.
@@ -1953,7 +2073,8 @@ enum Diagnostics {
         conflict.setRemote(other, stamp: "s1")
         await s3.syncNow()
         r.equal(s3.data.userName, "Cambio sin subir", "No se baja nada encima de cambios sin subir")
-        r.equal(name(conflict.uploads.last), "Cambio sin subir", "Los cambios pendientes se suben")
+        r.expect(conflict.uploads.isEmpty && s3.syncState.conflict != nil,
+                 "Ni se suben encima de tu cuenta: se pregunta qué versión conservar", "subidas \(conflict.uploads.count)")
 
         // Editar mientras se lee tu cuenta, cuando tocaba bajar: no se pisa la edición.
         let during = FakeSyncTransport()
@@ -1962,7 +2083,8 @@ enum Diagnostics {
         during.duringFetch = { s4.data.userName = "Editado al leer" }
         await s4.syncNow()
         r.equal(s4.data.userName, "Editado al leer", "Una bajada no pisa lo editado mientras se leía la cuenta")
-        r.equal(name(during.uploads.last), "Editado al leer", "Y esa edición se sube en la siguiente pasada")
+        r.expect(during.uploads.isEmpty && s4.syncState.conflict != nil && s4.syncEnvironment?.ledger.dirty == true,
+                 "Y como tu cuenta también cambió, esa edición queda pendiente y se pregunta qué versión conservar")
 
         // B2 · Tras actualizar desde la versión anterior, un cambio solo de Salud no cuenta
         // como cambio tuyo: los cambios de otro iPhone se bajan en vez de pisarse.
@@ -2056,7 +2178,7 @@ enum Diagnostics {
         defer { try? fm.removeItem(at: dir) }
         func copies(_ prefix: String, _ base: URL) -> [URL] { Backup.snapshots(prefix: prefix, in: base.appendingPathComponent("Copias")) }
 
-        // Conflicto: la versión de tu cuenta que se sustituye se guarda en Copias.
+        // Conflicto en el que eliges «Este iPhone»: la versión de tu cuenta se guarda en Copias.
         let conflictDir = dir.appendingPathComponent("conflicto")
         let fake = FakeSyncTransport()
         let s = syncedStore(fake, directory: conflictDir)
@@ -2066,6 +2188,7 @@ enum Diagnostics {
         fake.setRemote(other, stamp: "s1")
         let replaced = fake.remote?.payload
         await s.syncNow()
+        await s.resolveSyncConflict(keeping: .thisDevice)
         let saved = copies(Backup.replacedAccountPrefix, conflictDir)
         r.expect(saved.count == 1 && saved.first.flatMap { try? Data(contentsOf: $0) } == replaced,
                  "Si se sustituye la versión de tu cuenta, antes se guarda en Copias", "\(saved.map(\.lastPathComponent))")
@@ -2074,6 +2197,7 @@ enum Diagnostics {
         other.userName = "Otro más"
         fake.setRemote(other, stamp: "s2")
         await s.syncNow()
+        await s.resolveSyncConflict(keeping: .thisDevice)
         r.equal(copies(Backup.replacedAccountPrefix, conflictDir).count, 2, "Cada copia de tu cuenta sustituida tiene nombre propio y no pisa la anterior")
 
         // Al bajar, lo de aquí se guarda antes, también con nombre propio.
@@ -2098,8 +2222,9 @@ enum Diagnostics {
         let failedFirst = l.syncState.error != nil
         await l.syncNow()
         r.expect(failedFirst && lost.uploads.count == 1 && l.syncState.error == nil
-                 && copies(Backup.replacedAccountPrefix, lostDir).isEmpty && l.syncEnvironment?.ledger.dirty == false,
-                 "Si se pierde la respuesta de una subida, después se reconoce y no se vuelve a subir ni cuenta como conflicto",
+                 && copies(Backup.replacedAccountPrefix, lostDir).isEmpty && l.syncEnvironment?.ledger.dirty == false
+                 && l.syncState.conflict == nil,
+                 "Si se pierde la respuesta de una subida, después se reconoce y no se vuelve a subir ni se pregunta nada",
                  "subidas \(lost.uploads.count), copias \(copies(Backup.replacedAccountPrefix, lostDir).count)")
         l.data.userName = "Y luego otro cambio"
         lost.loseNextResponse = true
@@ -2107,8 +2232,8 @@ enum Diagnostics {
         l.data.userName = "Cambio tras la respuesta perdida"
         await l.syncNow()
         r.expect(lost.uploads.count == 3 && copies(Backup.replacedAccountPrefix, lostDir).isEmpty
-                 && l.syncEnvironment?.ledger.dirty == false,
-                 "Con cambios después de una respuesta perdida se suben sin tratarlos como conflicto",
+                 && l.syncEnvironment?.ledger.dirty == false && l.syncState.conflict == nil,
+                 "Con cambios después de una respuesta perdida se suben sin preguntar (no es un conflicto)",
                  "subidas \(lost.uploads.count), copias \(copies(Backup.replacedAccountPrefix, lostDir).count)")
 
         // I3 · Restaurar una copia en la hoja de recuperación: antes de subirla se guarda tu cuenta.
@@ -2286,8 +2411,8 @@ final class FakeSyncTransport: SyncTransport {
     var loseNextResponse = false
     private var counter = 0
 
-    func setRemote(_ data: AppData, stamp: String) {
-        remote = SyncService.payload(data).map { SyncService.Remote(payload: $0, stamp: stamp, updatedAt: Date()) }
+    func setRemote(_ data: AppData, stamp: String, device: String? = nil) {
+        remote = SyncService.payload(data).map { SyncService.Remote(payload: $0, stamp: stamp, updatedAt: Date(), device: device) }
     }
 
     func fetch(userID: String, token: String) async throws -> SyncService.Remote? {
@@ -2314,7 +2439,7 @@ final class FakeSyncTransport: SyncTransport {
         }
         counter += 1
         let stamp = "subida-\(counter)"
-        remote = SyncService.Remote(payload: payload, stamp: stamp, updatedAt: Date())
+        remote = SyncService.Remote(payload: payload, stamp: stamp, updatedAt: Date(), device: device)
         if loseNextResponse {
             loseNextResponse = false
             throw URLError(.networkConnectionLost)

@@ -20,6 +20,7 @@ struct HomeView: View {
                 topBar
                 captureBar
                 SyncPauseCard()
+                SyncConflictCard()
                 dayCard(summary)
                 habitStrip
                 agendaSection

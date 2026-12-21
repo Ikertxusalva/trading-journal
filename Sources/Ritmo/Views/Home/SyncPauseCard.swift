@@ -28,6 +28,7 @@ struct SyncPauseCard: View {
                 HStack(spacing: 10) {
                     Button(DataTexts.pauseHowTo) { showHowTo = true }
                         .buttonStyle(.borderedProminent)
+                        .foregroundStyle(Theme.onInverse) // con el tinte claro del modo oscuro, el texto blanco no se leía
                     Button(DataTexts.pauseNotNow) { store.hideSyncPauseCard() }
                         .buttonStyle(.bordered)
                 }
@@ -58,6 +59,7 @@ struct HowToUpdateSheet: View {
                 Text(DataTexts.ok)
                     .font(.body.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 48)
+                    .foregroundStyle(Theme.onInverse)
             }
             .buttonStyle(.borderedProminent)
         }

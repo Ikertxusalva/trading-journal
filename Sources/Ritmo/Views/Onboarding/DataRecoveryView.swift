@@ -194,7 +194,7 @@ struct DataRecoveryView: View {
 }
 
 /// Una opción de la hoja: un solo botón para VoiceOver, con título, detalle y etiqueta.
-private struct OptionButton: View {
+struct OptionButton: View {
     var title: String
     var detail: String? = nil
     var badge: String? = nil
