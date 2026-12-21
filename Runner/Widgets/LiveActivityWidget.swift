@@ -64,7 +64,7 @@ enum LiveStyle {
     static func tint(_ kind: LifeOSActivityAttributes.Kind) -> Color {
         switch kind {
         case .workout: Color(red: 0.0, green: 0.85, blue: 0.56)
-        case .focus: Color(red: 0.72, green: 0.61, blue: 0.94)
+        case .focus: Color(red: 0.37, green: 0.76, blue: 0.69)
         case .detox: Color(red: 0.42, green: 0.80, blue: 0.47)
         }
     }
