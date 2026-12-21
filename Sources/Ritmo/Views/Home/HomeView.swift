@@ -670,6 +670,7 @@ struct FocusTimerView: View {
                     ZStack {
                         SegmentedRing(progress: endDate == nil ? 1 : remaining / Double(length * 60),
                                       segments: 30, lineWidth: 12, showKnob: endDate != nil)
+                            .accessibilityHidden(true) // el reloj de abajo ya dice el tiempo restante
                         VStack(spacing: 4) {
                             Text(remaining.clock)
                                 .font(.system(size: 56, weight: .light))
@@ -714,6 +715,7 @@ struct FocusTimerView: View {
                 let today = store.day(Date()).focusMinutes
                 VStack(spacing: 6) {
                     SpectrumBar(progress: Double(today) / Double(max(1, store.data.focusGoal)), label: "Objetivo de foco de hoy")
+                        .accessibilityHidden(true) // el texto de abajo ya lo dice
                     Text("Hoy: \(today) de \(store.data.focusGoal) min de foco")
                         .font(.subheadline)
                         .foregroundStyle(Theme.textSecondary)
