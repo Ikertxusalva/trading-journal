@@ -141,7 +141,9 @@ extension AppStore {
     /// Devuelve false si la copia en la carpeta falló (el motivo queda en «backup.lastError»).
     @discardableResult
     func backUpNow() -> Bool {
-        guard storage == .documents, let raw = Backup.encode(data) else { return false }
+        // Con un problema al abrir tus datos sin resolver no se escriben copias:
+        // pisarían las buenas con datos vacíos.
+        guard storage == .documents, dataIsSafeToShare, let raw = Backup.encode(data) else { return false }
         if let local = localBackupDirectory {
             try? Backup.write(raw, to: local, keep: Backup.keepLocal, includeLatest: false)
         }

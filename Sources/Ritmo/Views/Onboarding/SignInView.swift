@@ -24,6 +24,13 @@ struct LaunchFlowView: View {
         }
         .animation(.easeInOut(duration: 0.45), value: showSplash)
         .animation(.easeInOut(duration: 0.35), value: auth.needsSignIn)
+        // Tus datos no se pudieron abrir: eliges qué hacer antes de ver Inicio.
+        .fullScreenCover(isPresented: Binding(get: { store.dataProblem != nil && !showSplash }, set: { _ in })) {
+            if let problem = store.dataProblem {
+                DataRecoveryView(problem: problem)
+                    .environmentObject(store)
+            }
+        }
         // Al iniciar sesión, trae (o sube) tus datos de la cuenta.
         .onChange(of: auth.account?.userID) { _, user in
             if user != nil { Task { await store.syncNow() } }
@@ -40,6 +47,7 @@ struct LaunchFlowView: View {
             try? await Task.sleep(nanoseconds: 1_600_000_000)
             await refresh
             showSplash = false
+            store.showPendingDataNotice()
         }
     }
 }

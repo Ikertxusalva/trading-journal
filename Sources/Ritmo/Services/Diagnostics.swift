@@ -105,6 +105,19 @@ enum Diagnostics {
         } else {
             r.info("Datos guardados", "Modo de prueba: los datos están solo en memoria")
         }
+        switch store.dataProblem {
+        case .unreadable(let url):
+            r.info("Al abrir", "El archivo no se pudo leer y está apartado en Copias como «\(url.lastPathComponent)»", warning: true)
+        case .locked:
+            r.info("Al abrir", "El archivo no se pudo leer; no se escribe encima", warning: true)
+        case nil:
+            break
+        }
+        if !store.droppedOnLoad.isEmpty {
+            let detail = store.droppedOnLoad.sorted { $0.key < $1.key }
+                .map { "\($0.value) \(DataTexts.fieldName($0.key))" }.joined(separator: " · ")
+            r.info("Elementos descartados al abrir", detail + " (el original está en Copias)", warning: true)
+        }
         let d = store.data
         r.info("Contenido", "\(d.events.count) eventos · \(d.reminders.count) recordatorios · \(d.habits.count) hábitos · "
                + "\(d.routines.count) rutinas · \(d.templates.count) plantillas · \(d.sessions.count) entrenos")
@@ -1366,12 +1379,106 @@ enum Diagnostics {
         s.resetAll()
         r.expect(s.data.events.isEmpty && s.data.sessions.isEmpty && s.data.appearance == .dark && s.activeSession == nil,
                  "«Borrar todos los datos» vacía todo pero respeta el tema")
+
+        dataSafetyChecks(r)
+    }
+
+    /// Tus datos de ejemplo en JSON con un elemento cambiado (para simular uno ilegible).
+    static func jsonBreaking(_ data: AppData, field: String, index: Int? = nil, key: String? = nil,
+                             set: String, to value: Any) -> Data {
+        let raw = (try? JSONEncoder().encode(data)) ?? Data()
+        guard var object = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any] else { return raw }
+        if let index, var list = object[field] as? [[String: Any]] {
+            list[index][set] = value
+            object[field] = list
+        } else if let key, var dict = object[field] as? [String: [String: Any]] {
+            dict[key]?[set] = value
+            object[field] = dict
+        }
+        return (try? JSONSerialization.data(withJSONObject: object)) ?? raw
+    }
+
+    /// A4 · Arranque seguro y lectura tolerante.
+    private static func dataSafetyChecks(_ r: DiagnosticRecorder) {
+        var base = AppData()
+        base.seeded = true
+        base.onboarded = true
+        base.reminders = ["Uno", "Dos", "Tres"].map { ReminderItem(title: $0) }
+        base.habits = [Habit(name: "Leer"), Habit(name: "Correr")]
+        base.days = [DayKey.of(today): DayNote(), DayKey.of(today.adding(days: -1)): DayNote()]
+
+        // Un elemento ilegible (un valor de enum desconocido) no vacía su lista.
+        let broken = jsonBreaking(base, field: "reminders", index: 1, set: "bucket", to: "desconocido")
+        let lossy = AppData.decodeReporting(broken)
+        r.equal(lossy?.0.reminders.map(\.title), ["Uno", "Tres"], "Un elemento ilegible se descarta sin vaciar su lista")
+        r.equal(lossy?.1.dropped, ["reminders": 1], "El elemento descartado se registra por tipo")
+        r.equal(lossy?.0.habits.count, 2, "Las demás listas se leen enteras")
+        let brokenDay = jsonBreaking(base, field: "days", key: DayKey.of(today), set: "water", to: "mucha")
+        r.equal(AppData.decodeReporting(brokenDay).map { ($0.0.days.count, $0.1.total) }.map { "\($0.0)/\($0.1)" }, "1/1",
+                "En los diccionarios (días, semanas…) también se descarta solo el ilegible")
+        r.equal(DataTexts.droppedItems(1), "No se pudo abrir 1 elemento. El resto de tus datos está bien.", "El aviso va en singular con 1")
+        r.expect(DataTexts.droppedItems(3).hasPrefix("No se pudieron abrir 3 elementos"), "Y en plural con varios")
+
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("lifeos-arranque-\(UUID().uuidString)")
+        let copies = dir.appendingPathComponent("Copias")
+        let file = dir.appendingPathComponent("ritmo.json")
+        defer { try? fm.removeItem(at: dir) }
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        // Sin archivo: instalación nueva, con datos de ejemplo.
+        let fresh = DataLoad.load(fileURL: file, backupDir: copies)
+        r.expect(fresh.problem == nil && fresh.data == nil && AppStore.startingData(for: fresh).seed,
+                 "Sin archivo (instalación nueva) se ponen los datos de ejemplo")
+
+        // Archivo dañado: se aparta a Copias sin borrarlo y no se siembra encima.
+        let damaged = Data(#"{"userName":"Ana","habits":[{"na"#.utf8)
+        try? damaged.write(to: file)
+        let bad = DataLoad.load(fileURL: file, backupDir: copies, now: today)
+        if case .unreadable(let url) = bad.problem {
+            r.equal(url.lastPathComponent, "\(DataLoad.unreadablePrefix)\(DayKey.of(today)).json",
+                    "Un archivo dañado se aparta a Copias con nombre propio")
+            r.equal(try? Data(contentsOf: url), damaged, "El archivo apartado conserva el contenido original")
+        } else {
+            r.expect(false, "Un archivo dañado se aparta a Copias con nombre propio", "\(String(describing: bad.problem))")
+        }
+        r.expect(!fm.fileExists(atPath: file.path), "El archivo dañado ya no está donde se escribe")
+        let start = AppStore.startingData(for: bad)
+        r.expect(!start.seed && start.data.habits.isEmpty && start.data.reminders.isEmpty && start.data.seeded,
+                 "Con el archivo dañado no se siembran datos de ejemplo encima")
+        try? damaged.write(to: file)
+        let again = DataLoad.load(fileURL: file, backupDir: copies, now: today)
+        let setAside = (try? fm.contentsOfDirectory(atPath: copies.path))?.filter { $0.hasPrefix(DataLoad.unreadablePrefix) } ?? []
+        r.expect(again.problem != nil && setAside.count == 2, "Un segundo archivo dañado el mismo día no pisa el primero",
+                 "\(setAside)")
+        // La rotación de copias diarias no lo borra.
+        for back in 0..<4 {
+            try? Backup.write(Data("{}".utf8), to: copies, keep: 2, includeLatest: false, now: today.adding(days: -back))
+        }
+        let afterRotation = (try? fm.contentsOfDirectory(atPath: copies.path))?.filter { $0.hasPrefix(DataLoad.unreadablePrefix) } ?? []
+        r.equal(afterRotation.count, 2, "La rotación de copias diarias no borra los archivos apartados")
+
+        // Archivo que no se puede leer (aquí, una carpeta con su nombre): se deja en su sitio.
+        try? fm.createDirectory(at: file, withIntermediateDirectories: true)
+        let locked = DataLoad.load(fileURL: file, backupDir: copies)
+        r.expect(locked.problem == .locked && fm.fileExists(atPath: file.path) && !AppStore.startingData(for: locked).seed,
+                 "Si el archivo no se puede leer, se deja donde está y no se siembra")
+        try? fm.removeItem(at: file)
+
+        // Archivo con un elemento ilegible: se abre, y el original va a Copias antes de reescribirlo.
+        try? broken.write(to: file)
+        let partial = DataLoad.load(fileURL: file, backupDir: copies, now: today)
+        r.expect(partial.problem == nil && partial.data?.reminders.count == 2 && partial.droppedTotal == 1,
+                 "Un archivo con un elemento ilegible se abre con el resto de datos")
+        r.expect(partial.keptOriginal.flatMap { try? Data(contentsOf: $0) } == broken,
+                 "Antes de reescribirlo se guarda el original en Copias")
+        r.expect(!AppStore.startingData(for: partial).seed, "Y no se siembran datos de ejemplo")
     }
 
     // MARK: Sincronización (red simulada)
 
-    static let syncUser = "11111111-aaaa-4bbb-8ccc-000000000001"
-    static let otherUser = "22222222-aaaa-4bbb-8ccc-000000000002"
+    nonisolated static let syncUser = "11111111-aaaa-4bbb-8ccc-000000000001"
+    nonisolated static let otherUser = "22222222-aaaa-4bbb-8ccc-000000000002"
 
     /// Almacén en memoria que sincroniza con `transport` como si hubiera sesión.
     static func syncStore(_ transport: SyncTransport, user: String = syncUser) -> AppStore {
@@ -1392,6 +1499,43 @@ enum Diagnostics {
     private static func syncChecks(_ r: DiagnosticRecorder) async {
         await ownRowChecks(r)
         await concurrentEditChecks(r)
+        await recoveryChecks(r)
+    }
+
+    /// A4 · Con un problema al abrir no se sube nada hasta que eliges.
+    private static func recoveryChecks(_ r: DiagnosticRecorder) async {
+        let aside = FileManager.default.temporaryDirectory.appendingPathComponent("LifeOS-no-se-pudo-abrir-prueba.json")
+        let fake = FakeSyncTransport()
+        let s = syncedStore(fake, name: "En tu cuenta")
+        s.dataProblem = .unreadable(setAside: aside)
+        s.data = AppData()
+        s.data.userName = "Editado sin decidir"
+        await s.syncNow()
+        r.expect(fake.fetches == 0 && fake.uploads.isEmpty && !s.canSync,
+                 "Con el archivo dañado sin resolver no se sincroniza nada")
+        r.expect(!s.backUpNow(), "Ni se escriben copias de seguridad")
+
+        let fromAccount = await s.resolveDataProblemFromAccount()
+        r.expect(fromAccount == nil && s.dataProblem == nil && s.data.userName == "En tu cuenta" && fake.uploads.isEmpty,
+                 "«Descargar desde tu cuenta» trae tus datos sin subir nada", fromAccount ?? s.data.userName)
+
+        let freshFake = FakeSyncTransport()
+        let f = syncedStore(freshFake)
+        f.dataProblem = .unreadable(setAside: aside)
+        f.resolveDataProblemStartingFresh()
+        await f.syncNow()
+        r.expect(f.dataProblem == nil && f.data.habits.isEmpty && f.syncEnvironment?.ledger.enabled == false && freshFake.uploads.isEmpty,
+                 "«Empezar de cero» con cuenta desactiva la sincronización y no vacía tu cuenta")
+
+        let restoreFake = FakeSyncTransport()
+        let b = syncedStore(restoreFake)
+        b.dataProblem = .unreadable(setAside: aside)
+        var backup = AppData()
+        backup.userName = "Copia"
+        backup.habits = [Habit(name: "De la copia")]
+        b.resolveDataProblem(restoring: backup)
+        r.expect(b.dataProblem == nil && b.data.userName == "Copia" && b.canSync,
+                 "Restaurar una copia resuelve el problema y vuelve a permitir sincronizar")
     }
 
     /// Almacén ya sincronizado con `fake` (versión «s0» con `name` en ambos lados).

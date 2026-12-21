@@ -121,7 +121,7 @@ extension AppStore {
     /// Solo con tus datos reales (o el entorno del diagnóstico), con sesión iniciada
     /// y la sincronización activada.
     var canSync: Bool {
-        guard let env = syncEnvironment else { return false }
+        guard let env = syncEnvironment, dataIsSafeToShare else { return false }
         return env.ledger.enabled && env.isSignedIn()
     }
 
@@ -258,7 +258,7 @@ extension AppStore {
     }
 
     /// Sustituye tus datos por los de la nube, guardando antes los de aquí en Copias.
-    private func applyRemote(_ remote: AppData) {
+    func applyRemote(_ remote: AppData) {
         if let local = localBackupDirectory, let raw = Backup.encode(data) {
             try? FileManager.default.createDirectory(at: local, withIntermediateDirectories: true)
             try? raw.write(to: local.appendingPathComponent(Self.syncBackupName), options: .atomic)

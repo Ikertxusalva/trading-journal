@@ -75,20 +75,25 @@ struct AppData: Codable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        let log = decoder.userInfo[.decodeLog] as? DecodeLog
         func v<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T {
             (try? c.decodeIfPresent(T.self, forKey: key)) ?? fallback
         }
+        // Listas y diccionarios se leen elemento a elemento: uno ilegible se descarta
+        // (y se apunta en `log`), pero no vacía su lista.
+        func list<T: Decodable>(_ key: CodingKeys) -> [T] { c.lossyList(key, log: log) }
+        func dict<T: Decodable>(_ key: CodingKeys) -> [String: T] { c.lossyDictionary(key, log: log) }
         userName = v(.userName, "")
-        events = v(.events, [])
-        reminders = v(.reminders, [])
-        habits = v(.habits, [])
-        routines = v(.routines, [])
-        challenges = v(.challenges, [])
-        templates = v(.templates, [])
-        sessions = v(.sessions, [])
-        bodyWeights = v(.bodyWeights, [])
-        customExercises = v(.customExercises, [])
-        days = v(.days, [:])
+        events = list(.events)
+        reminders = list(.reminders)
+        habits = list(.habits)
+        routines = list(.routines)
+        challenges = list(.challenges)
+        templates = list(.templates)
+        sessions = list(.sessions)
+        bodyWeights = list(.bodyWeights)
+        customExercises = list(.customExercises)
+        days = dict(.days)
         waterGoal = v(.waterGoal, 8)
         focusGoal = v(.focusGoal, 60)
         seeded = v(.seeded, false)
@@ -97,9 +102,9 @@ struct AppData: Codable {
         onboarded = v(.onboarded, seeded)
         weightIncrement = v(.weightIncrement, 2.5)
         hapticsEnabled = v(.hapticsEnabled, true)
-        usage = v(.usage, [:])
-        appCategories = v(.appCategories, [:])
-        detoxSessions = v(.detoxSessions, [])
+        usage = dict(.usage)
+        appCategories = dict(.appCategories)
+        detoxSessions = list(.detoxSessions)
         dailyLimitMinutes = v(.dailyLimitMinutes, 180)
         screenTimeLinked = v(.screenTimeLinked, false)
         health = v(.health, nil)
@@ -109,7 +114,100 @@ struct AppData: Codable {
         bedtimeReminder = v(.bedtimeReminder, true)
         stepGoal = v(.stepGoal, 8000)
         weeklyWorkoutGoal = v(.weeklyWorkoutGoal, 4)
-        weeks = v(.weeks, [:])
+        weeks = dict(.weeks)
+    }
+}
+
+// MARK: - Lectura tolerante
+
+/// Lo que no se pudo leer al decodificar tus datos: elementos descartados por tipo.
+final class DecodeLog {
+    private(set) var dropped: [String: Int] = [:]
+    private(set) var errors: [String] = []
+    var total: Int { dropped.values.reduce(0, +) }
+
+    func note(_ field: String, _ error: Error) {
+        dropped[field, default: 0] += 1
+        let detail = "\(field): \(Self.describe(error))"
+        errors.append(detail)
+        DataLog.logger.error("Elemento ilegible descartado · \(detail, privacy: .public)")
+    }
+
+    private static func describe(_ error: Error) -> String {
+        switch error as? DecodingError {
+        case .dataCorrupted(let c), .typeMismatch(_, let c), .valueNotFound(_, let c), .keyNotFound(_, let c):
+            let path = c.codingPath.map { $0.intValue.map(String.init) ?? $0.stringValue }.joined(separator: ".")
+            return "\(path): \(c.debugDescription)"
+        default:
+            return "\(error)"
+        }
+    }
+}
+
+extension CodingUserInfoKey {
+    static let decodeLog = CodingUserInfoKey(rawValue: "lifeos.decodeLog")!
+}
+
+struct AnyCodingKey: CodingKey {
+    var stringValue: String
+    var intValue: Int?
+    init(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { self.stringValue = String(intValue); self.intValue = intValue }
+}
+
+/// Consume un valor cualquiera sin leerlo (para saltar un elemento ilegible).
+private struct SkipValue: Decodable {
+    init(from decoder: Decoder) throws {}
+}
+
+extension KeyedDecodingContainer {
+    func lossyList<T: Decodable>(_ key: Key, log: DecodeLog?) -> [T] {
+        guard contains(key), (try? decodeNil(forKey: key)) != true else { return [] }
+        guard var items = try? nestedUnkeyedContainer(forKey: key) else {
+            log?.note(key.stringValue, DecodingError.typeMismatch([T].self, .init(codingPath: codingPath + [key],
+                                                                                    debugDescription: "No es una lista")))
+            return []
+        }
+        var out: [T] = []
+        while !items.isAtEnd {
+            let index = items.currentIndex
+            do {
+                out.append(try items.decode(T.self))
+            } catch {
+                log?.note(key.stringValue, error)
+                // Saltar el elemento; si ni eso avanza, se para para no quedarse en bucle.
+                if (try? items.decode(SkipValue.self)) == nil || items.currentIndex == index { break }
+            }
+        }
+        return out
+    }
+
+    func lossyDictionary<T: Decodable>(_ key: Key, log: DecodeLog?) -> [String: T] {
+        guard contains(key), (try? decodeNil(forKey: key)) != true else { return [:] }
+        guard let items = try? nestedContainer(keyedBy: AnyCodingKey.self, forKey: key) else {
+            log?.note(key.stringValue, DecodingError.typeMismatch([String: T].self, .init(codingPath: codingPath + [key],
+                                                                                            debugDescription: "No es un diccionario")))
+            return [:]
+        }
+        var out: [String: T] = [:]
+        for k in items.allKeys {
+            do { out[k.stringValue] = try items.decode(T.self, forKey: k) } catch { log?.note(key.stringValue, error) }
+        }
+        return out
+    }
+}
+
+extension AppData {
+    /// Lee tus datos apuntando lo que se descarta. nil si no es un objeto JSON
+    /// (archivo dañado, cortado o que no es de Life OS).
+    static func decodeReporting(_ raw: Data, dateStrategy: JSONDecoder.DateDecodingStrategy = .deferredToDate) -> (AppData, DecodeLog)? {
+        guard (try? JSONSerialization.jsonObject(with: raw)) is [String: Any] else { return nil }
+        let log = DecodeLog()
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = dateStrategy
+        decoder.userInfo[.decodeLog] = log
+        guard let data = try? decoder.decode(AppData.self, from: raw) else { return nil }
+        return (data, log)
     }
 }
 
@@ -162,6 +260,14 @@ final class AppStore: ObservableObject {
     /// Se pidió sincronizar (o cambiaron los datos) durante una sincronización: se repite al terminar.
     var syncAgain = false
 
+    /// Problema al abrir tus datos. Mientras no se resuelva no se siembran datos de
+    /// ejemplo, no se escriben copias y no se sincroniza (ver AppStore+DataSafety).
+    @Published var dataProblem: DataProblem?
+    /// Elementos que no se pudieron leer al abrir, por tipo (para Diagnóstico).
+    var droppedOnLoad: [String: Int] = [:]
+    /// Aviso que se muestra una vez al terminar el arranque.
+    var pendingDataNotice: String?
+
     /// Estado de la sincronización con el Calendario y Recordatorios del iPhone.
     @Published var deviceSyncState = DeviceSyncState()
     var deviceSyncTask: Task<Void, Never>?
@@ -199,19 +305,36 @@ final class AppStore: ObservableObject {
         let activeURL = dir.appendingPathComponent("ritmo-active-workout.json")
         self.fileURL = fileURL
         self.activeURL = activeURL
-        if let raw = try? Data(contentsOf: fileURL),
-           let decoded = try? JSONDecoder().decode(AppData.self, from: raw) {
-            data = decoded
-        } else {
-            data = AppData()
-        }
+        let outcome = DataLoad.load(fileURL: fileURL, backupDir: dir.appendingPathComponent("Copias", isDirectory: true))
+        let start = Self.startingData(for: outcome)
+        data = start.data
+        dataProblem = outcome.problem
+        droppedOnLoad = outcome.dropped
         if let raw = try? Data(contentsOf: activeURL) {
             activeSession = try? JSONDecoder().decode(WorkoutSession.self, from: raw)
         }
-        if !data.seeded { seed() }
+        if start.seed { seed() }
+        if outcome.droppedTotal > 0 {
+            pendingDataNotice = DataTexts.droppedItems(outcome.droppedTotal)
+            // Con el original ya a salvo en Copias, se reescribe limpio para avisar una sola vez.
+            if outcome.keptOriginal != nil { saveNow() }
+        }
         applyLaunchArguments()
         applyWidgetActions()
         publishWidgets()
+    }
+
+    /// Con qué datos arranca la app según cómo fue la lectura del archivo, y si se
+    /// siembran los de ejemplo. Con un problema al abrir nunca se siembra encima:
+    /// la app espera a que elijas qué hacer.
+    static func startingData(for outcome: DataLoadOutcome) -> (data: AppData, seed: Bool) {
+        var data = outcome.data ?? AppData()
+        if outcome.problem != nil {
+            data.seeded = true
+            data.onboarded = true
+            return (data, false)
+        }
+        return (data, !data.seeded)
     }
 
     /// Almacén para las pruebas de interfaz (`-uitest`): en memoria y con datos de ejemplo.
@@ -237,7 +360,7 @@ final class AppStore: ObservableObject {
     }
 
     func saveNow() {
-        guard let fileURL, let raw = try? JSONEncoder().encode(data) else { return }
+        guard !writesBlocked, let fileURL, let raw = try? JSONEncoder().encode(data) else { return }
         try? raw.write(to: fileURL, options: .atomic)
         publishWidgets()
     }

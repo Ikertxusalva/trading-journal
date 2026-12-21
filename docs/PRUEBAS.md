@@ -18,8 +18,8 @@ Más de 100 comprobaciones de lo que hace la app por dentro:
 | Salud | cálculo de la preparación, frases («Listo para apretar»…), informe semana / mes / año, Coach Life OS |
 | DetoxM | totales, productividad, cambiar la categoría de una app, desconexiones |
 | Widgets | mismos números que Inicio, agenda en orden, día nuevo a medianoche, marcar hábitos desde el widget y que llegue a la app, App Group con otro nombre (Sideloadly) |
-| Datos | guardar y volver a leer, archivos antiguos o de versiones nuevas, copia de seguridad, borrar todo |
-| Sincronización | con una red simulada: solo se lee tu fila de la cuenta y se rechaza la de otro usuario; editar durante una subida, bajada con cambios sin subir, reintentos |
+| Datos | guardar y volver a leer, archivos antiguos o de versiones nuevas, copia de seguridad, borrar todo, archivo dañado (se aparta a Copias, sin datos de ejemplo encima), elementos ilegibles que se descartan sin vaciar su lista |
+| Sincronización | con una red simulada: solo se lee tu fila de la cuenta y se rechaza la de otro usuario; editar durante una subida, bajada con cambios sin subir, reintentos; con el archivo dañado no se sube nada hasta que eliges |
 
 Se ejecutan:
 
