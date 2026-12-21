@@ -559,6 +559,7 @@ enum Diagnostics {
         let pr = s.personalRecords().first { $0.exercise.id == first.exerciseID }
         r.expect(pr.map { abs($0.oneRM - 50 * (1 + Double(first.reps) / 30)) < 0.01 } == true,
                  "El 1RM estimado usa la fórmula de Epley")
+        records(r)
 
         s.repeatLastWorkout()
         r.expect(s.activeSession?.exercises.count == 1 && s.activeSession?.completedSets == 0,
@@ -941,6 +942,62 @@ enum Diagnostics {
         r.equal(DetoxSession(start: Date().addingTimeInterval(-1900), end: Date(), goalMinutes: 30).reachedGoal, true,
                 "Llegar a los minutos objetivo cuenta como conseguido")
         r.equal(4380.usageText, "1h 13m", "Los tiempos se escriben como «1h 13m»")
+    }
+
+    // MARK: Récords y progresión
+
+    private static func records(_ r: DiagnosticRecorder) {
+        r.equal(AppStore.oneRM(weight: 100, reps: 1), 100, "Con una repetición, el 1RM es el propio peso")
+        r.equal(AppStore.oneRM(weight: 60, reps: 20), AppStore.oneRM(weight: 60, reps: 12),
+                "Con muchas repeticiones el 1RM no se dispara")
+
+        let s = fresh()
+        let id = ExerciseLibrary.all.first!.id
+        func session(_ daysAgo: Int, _ sets: [(Double, Int)], warmup: Bool = false) -> WorkoutSession {
+            WorkoutSession(name: "Prueba", start: Date().adding(days: -daysAgo), end: Date().adding(days: -daysAgo),
+                           exercises: [ExerciseLog(exerciseID: id, sets: sets.map {
+                               SetLog(reps: $0.1, weight: $0.0, done: true, isWarmup: warmup) }, restSeconds: 90)])
+        }
+        r.expect(!s.isPR(exerciseID: id, set: SetLog(reps: 5, weight: 40, done: true)),
+                 "La primera vez que haces un ejercicio no salta un récord")
+
+        let first = session(10, [(50, 8), (50, 8)])
+        s.data.sessions = [first]
+        r.expect(s.recordHits(in: first).isEmpty, "Tu primera sesión de un ejercicio no cuenta como récord")
+
+        var live = session(0, [(55, 8)])
+        live.exercises[0].sets.append(SetLog(reps: 8, weight: 55, done: true))
+        r.expect(s.isPR(exerciseID: id, set: live.exercises[0].sets[0], in: WorkoutSession(name: "x", start: Date(),
+                 exercises: [ExerciseLog(exerciseID: id, sets: [live.exercises[0].sets[0]], restSeconds: 90)])),
+                 "Más peso que nunca salta como récord en directo")
+        r.expect(!s.isPR(exerciseID: id, set: live.exercises[0].sets[1], in: live),
+                 "Repetir el mismo peso en la misma sesión no vuelve a avisar")
+        r.expect(!s.isPR(exerciseID: id, set: SetLog(reps: 8, weight: 100, done: true, isWarmup: true)),
+                 "Las series de calentamiento no son récords")
+
+        let heavier = session(5, [(55, 8)])
+        s.data.sessions.append(heavier)
+        let hits = s.recordHits(in: heavier)
+        r.equal(hits.first?.kind, .weight, "Subir de peso cuenta como récord de peso")
+        r.equal(hits.first?.previous, 50, "El récord recuerda tu mejor peso anterior")
+
+        let moreReps = session(2, [(55, 10)])
+        s.data.sessions.append(moreReps)
+        r.equal(s.recordHits(in: moreReps).first?.kind, .oneRM, "Más reps con el mismo peso mejora el 1RM estimado")
+        r.expect(s.recordHits(in: session(1, [(40, 5)])).isEmpty, "Una sesión floja no tiene récords")
+
+        let history = s.oneRMHistory(for: id)
+        r.equal(history.count, 3, "La gráfica tiene un punto por sesión")
+        r.expect(zip(history, history.dropFirst()).allSatisfy { $0.date < $1.date }, "La gráfica va en orden de fechas")
+        r.expect(history.last.map { abs($0.oneRM - AppStore.oneRM(weight: 55, reps: 10)) < 0.01 } == true,
+                 "Cada punto es la mejor serie de la sesión")
+        r.equal(s.recentRecordExerciseIDs(), [id], "Los récords de esta semana se marcan como nuevos")
+
+        s.data.weightIncrement = 2.5
+        s.data.templates = [WorkoutTemplate(name: "T", exercises: [PlannedExercise(exerciseID: id, sets: 1, reps: 10, weight: 55)])]
+        r.equal(s.nextWeightAdvice(for: id)?.weight, 57.5, "Si cumpliste las reps, la próxima vez propone subir")
+        s.data.templates[0].exercises[0].reps = 12
+        r.equal(s.nextWeightAdvice(for: id)?.weight, 55, "Si no llegaste a las reps, propone mantener el peso")
     }
 
     // MARK: En directo

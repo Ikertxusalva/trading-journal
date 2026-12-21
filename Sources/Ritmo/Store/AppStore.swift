@@ -138,6 +138,8 @@ final class AppStore: ObservableObject {
     }
     /// Fin del descanso entre series en curso (para la actividad en directo).
     var workoutRestEnd: Date?
+    /// Récords del último entreno terminado (para mostrarlos al cerrarlo).
+    @Published var lastWorkoutRecords: [RecordHit] = []
 
     @Published var toast: Toast?
     /// Pestaña que debe abrirse (la piden Siri y los Atajos).
@@ -701,9 +703,12 @@ final class AppStore: ObservableObject {
         }
         if !s.exercises.isEmpty {
             if data.healthLinked && data.saveWorkoutsToHealth { s.savedToHealth = false }
+            let records = recordHits(in: s)
             data.sessions.append(s)
             if s.savedToHealth == false { Task { await syncWorkoutsToHealth() } }
-            show("Entreno guardado · \(s.completedSets) series · \(Int(s.volume)) kg", icon: "trophy.fill")
+            lastWorkoutRecords = records
+            let extra = records.isEmpty ? "" : (records.count == 1 ? " · 1 récord nuevo" : " · \(records.count) récords nuevos")
+            show("Entreno guardado · \(s.completedSets) series · \(Int(s.volume)) kg" + extra, icon: "trophy.fill")
         }
         activeSession = nil
     }
@@ -757,8 +762,8 @@ final class AppStore: ObservableObject {
         var best: [String: (Double, Double, Int, Date)] = [:]
         for s in data.sessions {
             for log in s.exercises {
-                for set in log.sets where set.done && set.weight > 0 && set.reps > 0 {
-                    let e1rm = set.weight * (1 + Double(set.reps) / 30)
+                for set in log.sets where set.done && !set.isWarmup && set.weight > 0 && set.reps > 0 {
+                    let e1rm = Self.oneRM(weight: set.weight, reps: set.reps)
                     if e1rm > (best[log.exerciseID]?.0 ?? 0) {
                         best[log.exerciseID] = (e1rm, set.weight, set.reps, s.start)
                     }
@@ -772,17 +777,6 @@ final class AppStore: ObservableObject {
             }
         }
         return result.sorted { $0.oneRM > $1.oneRM }
-    }
-
-    func isPR(exerciseID: String, set: SetLog) -> Bool {
-        guard set.weight > 0, set.reps > 0 else { return false }
-        let e1rm = set.weight * (1 + Double(set.reps) / 30)
-        let previous = data.sessions.flatMap(\.exercises)
-            .filter { $0.exerciseID == exerciseID }
-            .flatMap(\.sets)
-            .map { $0.weight * (1 + Double($0.reps) / 30) }
-            .max() ?? 0
-        return e1rm > previous
     }
 
     func workoutsThisWeek() -> Int {

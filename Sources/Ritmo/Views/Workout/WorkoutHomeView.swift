@@ -13,6 +13,7 @@ struct WorkoutHomeView: View {
     @State private var showActive = false
     @State private var showWeight = false
     @State private var openSession: WorkoutSession?
+    @State private var openExercise: Exercise?
     @State private var showReport = false
     /// Entreno a punto de empezar mientras se pregunta por la versión suave.
     @State private var pendingStart: PendingStart?
@@ -31,6 +32,11 @@ struct WorkoutHomeView: View {
                                 onFreeWorkout: { begin(.template(nil)) },
                                 onNewRoutine: { creatingTemplate = true },
                                 onPlans: { showPlans = true })
+                    if !store.lastWorkoutRecords.isEmpty {
+                        NewRecordsCard(records: store.lastWorkoutRecords,
+                                       onOpen: { id in openExercise = store.exercise(id) },
+                                       onClose: { withAnimation { store.lastWorkoutRecords = [] } })
+                    }
                     NextWorkoutCard(onStart: { t in begin(.template(t)) },
                                     onRepeat: { begin(.repeatLast) })
                     WeekSummaryCard { showReport = true }
@@ -39,6 +45,7 @@ struct WorkoutHomeView: View {
                     ActivityHeatmap()
                     progressSection
                     historySection
+                        .sheet(item: $openExercise) { ExerciseDetailView(exercise: $0) }
                 }
                 .padding(.horizontal, Theme.padding)
                 .padding(.top, 8)
@@ -249,15 +256,29 @@ struct WorkoutHomeView: View {
                         Label("Marcas personales", systemImage: "trophy.fill")
                             .font(.headline)
                             .foregroundStyle(Theme.reminder)
+                        let recent = store.recentRecordExerciseIDs()
                         ForEach(prs.prefix(6)) { pr in
-                            HStack {
-                                Text(pr.exercise.name).font(.subheadline)
-                                Spacer()
-                                VStack(alignment: .trailing, spacing: 0) {
-                                    Text("\(pr.weight.clean) kg × \(pr.reps)").font(.subheadline.weight(.semibold))
-                                    Text("1RM est. \(Int(pr.oneRM)) kg").font(.caption2).foregroundStyle(Theme.textSecondary)
+                            Button { openExercise = pr.exercise } label: {
+                                HStack {
+                                    Text(pr.exercise.name).font(.subheadline)
+                                    if recent.contains(pr.exercise.id) {
+                                        Text("NUEVO")
+                                            .font(.caption2.weight(.bold))
+                                            .foregroundStyle(Theme.onInverse)
+                                            .padding(.horizontal, 6).padding(.vertical, 2)
+                                            .background(Capsule().fill(Theme.reminder))
+                                    }
+                                    Spacer()
+                                    VStack(alignment: .trailing, spacing: 0) {
+                                        Text("\(pr.weight.clean) kg × \(pr.reps)").font(.subheadline.weight(.semibold))
+                                        Text("1RM est. \(Int(pr.oneRM.rounded())) kg").font(.caption2).foregroundStyle(Theme.textSecondary)
+                                    }
+                                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.textTertiary)
                                 }
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("pr.\(pr.exercise.id)")
                         }
                     }
                     .card()
@@ -291,6 +312,7 @@ struct WorkoutHomeView: View {
                             }
                             .foregroundStyle(Theme.textPrimary)
                             .padding(12)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
@@ -531,5 +553,47 @@ struct SessionDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { dismiss() } } }
         }
+    }
+}
+
+// MARK: - Récords del último entreno
+
+struct NewRecordsCard: View {
+    let records: [RecordHit]
+    var onOpen: (String) -> Void
+    var onClose: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label(records.count == 1 ? "¡Nuevo récord!" : "¡\(records.count) récords nuevos!", systemImage: "trophy.fill")
+                    .font(.headline)
+                    .foregroundStyle(Theme.reminder)
+                Spacer()
+                Button(action: onClose) {
+                    Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(Theme.textTertiary)
+                }
+                .accessibilityLabel("Cerrar récords")
+            }
+            ForEach(records) { r in
+                Button { onOpen(r.exerciseID) } label: {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(r.name).font(.subheadline.weight(.semibold))
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 0) {
+                            Text("\(r.weight.clean) kg × \(r.reps)").font(.subheadline.weight(.semibold))
+                            Text(r.kind == .weight ? "+\((r.weight - r.previous).clean) kg sobre tu mejor peso"
+                                                   : "1RM est. \(Int(r.oneRM.rounded())) kg (+\(Int((r.oneRM - r.previous).rounded())))")
+                                .font(.caption2).foregroundStyle(Theme.textSecondary)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .foregroundStyle(Theme.textPrimary)
+        .card()
+        .accessibilityIdentifier("workout.newRecords")
     }
 }
