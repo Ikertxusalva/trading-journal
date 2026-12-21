@@ -47,7 +47,6 @@ struct LaunchFlowView: View {
             try? await Task.sleep(nanoseconds: 1_600_000_000)
             await refresh
             showSplash = false
-            store.showPendingDataNotice()
         }
     }
 }
