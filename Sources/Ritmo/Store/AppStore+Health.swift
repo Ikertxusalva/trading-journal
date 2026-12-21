@@ -50,10 +50,13 @@ extension AppStore {
     func loadDemoHealth() {
         let today = Date().startOfDay
         var days: [HealthDay] = []
+        // En el ejemplo, meditar ayuda a dormir: así «Lo que te funciona» tiene algo que enseñar.
+        let meditate = data.habits.first { $0.name == "Meditar" }
         for i in (0..<30).reversed() {
             let d = today.adding(days: -i)
             let wave = sin(Double(i) * 0.9)
-            let sleep = 420 + Int(wave * 45) + (i % 7 == 1 ? -70 : 0) + (i == 0 ? 18 : 0)
+            let calm = meditate.map { habitValue($0, on: d.adding(days: -1)) >= $0.target } ?? false
+            let sleep = 420 + Int(wave * 45) + (i % 7 == 1 ? -70 : 0) + (i == 0 ? 18 : 0) + (calm ? 35 : 0)
             let steps = 7200 + Int(cos(Double(i) * 1.3) * 2600) + (i % 6 == 0 ? 2500 : 0)
             var day = HealthDay(date: d, steps: i == 0 ? 6420 : max(2100, steps), sleepMinutes: sleep,
                                 activeKcal: 380 + Int(wave * 120) + (i % 2 == 0 ? 140 : 0),
@@ -101,7 +104,14 @@ extension AppStore {
         // Si iOS no devolvió nada (permiso denegado o sin datos), mantenemos lo
         // anterior, también los datos de ejemplo que hayas elegido ver.
         if snap.days.allSatisfy({ $0.steps == 0 && $0.sleepMinutes == 0 && $0.restingHR == nil }),
-           let old = data.health { snap = old }
+           let old = data.health {
+            // Los de ejemplo se vuelven a generar para que lleguen hasta hoy.
+            if old.source == HealthSnapshot.demoSource {
+                loadDemoHealth()
+                return
+            }
+            snap = old
+        }
         data.health = snap
         scheduleBedtimeReminder()
         await syncWorkoutsToHealth()

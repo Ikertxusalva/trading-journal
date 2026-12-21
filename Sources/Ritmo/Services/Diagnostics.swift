@@ -766,6 +766,35 @@ enum Diagnostics {
         noSleep.days[noSleep.days.count - 1].sleepMinutes = 0
         r.expect(noSleep.readiness(on: Date()) != nil, "Sin sueño registrado se calcula con el pulso y la VFC")
 
+        // Relaciones entre datos.
+        let rel = fresh()
+        r.expect(rel.insights().isEmpty, "Sin datos no se inventan relaciones")
+        var meditate = Habit(name: "Meditar")
+        meditate.createdAt = today.adding(days: -40)
+        var nights: [HealthDay] = []
+        for back in 0...20 {
+            let d = today.adding(days: -back)
+            let practiced = back % 2 == 1                      // la noche siguiente es la de `back - 1`
+            if practiced { meditate.log[DayKey.of(d)] = 1 }
+            nights.append(HealthDay(date: d.adding(days: 1), steps: 0, sleepMinutes: practiced ? 480 : 420))
+        }
+        rel.data.habits = [meditate]
+        rel.data.health = HealthSnapshot(days: nights.sorted { $0.date < $1.date })
+        let found = rel.insights()
+        r.expect(found.first.map { $0.kind == .habitSleep && $0.text.contains("Meditar") && $0.text.contains("60 min más") } == true,
+                 "Detecta que los días que meditas duermes 60 min más",
+                 "Se obtuvo \(found.first?.text ?? "nada")")
+        r.expect(found.first?.positive == true, "Una relación buena se marca en verde")
+        rel.data.health = HealthSnapshot(days: Array(nights.sorted { $0.date < $1.date }.suffix(5)))
+        r.expect(!rel.insights().contains { $0.kind == .habitSleep }, "Con pocos días no se saca conclusión")
+        let demo = fresh()
+        demo.loadDemo()
+        r.expect(demo.insights().contains { $0.kind == .habitSleep && $0.text.contains("Meditar") },
+                 "Los datos de ejemplo muestran una relación (meditar → dormir más)",
+                 "Se obtuvo \(demo.insights().map(\.text))")
+        r.expect(AppStore.compare([(true, 1), (true, 1), (true, 1), (true, 1), (false, 0), (false, 0), (false, 0)]) == nil,
+                 "Hacen falta al menos 4 días en cada grupo")
+
         s.loadDemoHealth()
         r.equal(s.data.health?.days.count, 30, "Los datos de ejemplo cubren 30 días")
         r.expect(s.readinessToday().map { (0...100).contains($0) } == true, "La preparación está entre 0 y 100")
