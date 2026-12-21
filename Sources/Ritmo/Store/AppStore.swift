@@ -277,6 +277,8 @@ final class AppStore: ObservableObject {
     var syncAgain = false
     /// Antes de la próxima subida, guardar en Copias la versión de tu cuenta (tras restaurar una copia).
     var keepAccountCopyOnNextUpload = false
+    /// Reintentos seguidos tras un error de sincronización (para esperar cada vez más).
+    var syncRetryAttempt = 0
 
     /// Problema al abrir tus datos. Mientras no se resuelva no se siembran datos de
     /// ejemplo, no se escriben copias y no se sincroniza (ver AppStore+DataSafety).

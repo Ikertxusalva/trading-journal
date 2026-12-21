@@ -119,6 +119,12 @@ struct SyncEnvironment {
     var appVersion: String
     /// Subir solo a los pocos segundos de cada cambio (en el diagnóstico, no).
     var autoSync: Bool
+    /// Espera tras un cambio antes de subirlo.
+    var autoSyncDelay: TimeInterval = 4
+    /// Primera espera antes de reintentar tras un error (se dobla en cada intento).
+    var retryBase: TimeInterval = 30
+    /// Pide a iOS unos segundos más si la app pasa a segundo plano a mitad (devuelve cómo terminar).
+    var beginBackgroundWork: (@MainActor () -> (@MainActor () -> Void))? = nil
 
     static func live() -> SyncEnvironment {
         SyncEnvironment(
@@ -131,7 +137,19 @@ struct SyncEnvironment {
             },
             device: UIDevice.current.name,
             appVersion: AppStore.appVersion,
-            autoSync: true)
+            autoSync: true,
+            beginBackgroundWork: {
+                var id = UIBackgroundTaskIdentifier.invalid
+                id = UIApplication.shared.beginBackgroundTask(withName: "Sincronizar con tu cuenta") {
+                    UIApplication.shared.endBackgroundTask(id)
+                    id = .invalid
+                }
+                return {
+                    guard id != .invalid else { return }
+                    UIApplication.shared.endBackgroundTask(id)
+                    id = .invalid
+                }
+            })
     }
 }
 
@@ -182,12 +200,27 @@ extension AppStore {
         env.ledger.dirty = true
         env.ledger.localModified = Date()
         guard canSync, env.autoSync else { return }
+        scheduleSync(after: env.autoSyncDelay)
+    }
+
+    /// Programa una sincronización. Si ya hay una en marcha no se cancela (se perdería
+    /// la subida a medias y saldría «Sin conexión»): se apunta otra pasada al terminar.
+    func scheduleSync(after delay: TimeInterval) {
+        guard !syncState.running else {
+            syncAgain = true
+            return
+        }
         syncTask?.cancel()
         syncTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(max(0, delay) * 1_000_000_000))
             guard !Task.isCancelled else { return }
             await self?.syncNow()
         }
+    }
+
+    /// Espera antes del reintento número `attempt` (1, 2…): base, doble… hasta 15 min.
+    static func retryDelay(attempt: Int, base: TimeInterval) -> TimeInterval {
+        min(base * pow(2, Double(max(0, attempt - 1))), 15 * 60)
     }
 
     /// Al cerrar sesión: este dispositivo olvida la cuenta (tus datos se quedan aquí).
@@ -214,13 +247,33 @@ extension AppStore {
             return
         }
         syncState.running = true
-        defer { syncState.running = false }
+        let endBackgroundWork = env.beginBackgroundWork?()
         var passes = 0
+        var failed = false
         repeat {
             syncAgain = false
             passes += 1
-            guard await syncPass(env) else { return }
+            if !(await syncPass(env)) {
+                failed = true
+                break
+            }
         } while syncAgain && passes < Self.maxSyncPasses && canSync
+        syncState.running = false
+        endBackgroundWork?()
+        // Lo pedido durante la última pasada queda pendiente y se programa.
+        let pending = syncAgain
+        syncAgain = false
+        guard env.autoSync, canSync else { return }
+        if failed {
+            // Error (sin conexión, servidor…): se reintenta con espera creciente.
+            // En pausa por versión no se reintenta: se vuelve a mirar con el siguiente cambio.
+            guard syncState.error != nil else { return }
+            syncRetryAttempt += 1
+            scheduleSync(after: Self.retryDelay(attempt: syncRetryAttempt, base: env.retryBase))
+        } else {
+            syncRetryAttempt = 0
+            if pending || env.ledger.dirty { scheduleSync(after: env.autoSyncDelay) }
+        }
     }
 
     static let maxSyncPasses = 4

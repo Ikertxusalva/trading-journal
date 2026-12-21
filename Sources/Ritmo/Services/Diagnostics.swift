@@ -1630,6 +1630,7 @@ enum Diagnostics {
     }
 
     private static func syncChecks(_ r: DiagnosticRecorder) async {
+        await autoSyncChecks(r)
         await snapshotChecks(r)
         await ownRowChecks(r)
         await concurrentEditChecks(r)
@@ -1836,6 +1837,71 @@ enum Diagnostics {
                  "Sin cambios aquí, los de otro dispositivo se bajan", s5.data.userName)
     }
 
+    /// Espera (como mucho `timeout` segundos) a que se cumpla `condition`.
+    static func waitUntil(timeout: TimeInterval = 2, _ condition: () -> Bool) async {
+        let end = Date().addingTimeInterval(timeout)
+        while !condition() && Date() < end {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+    }
+
+    /// I1 y reintentos · La sincronización automática de verdad (con esperas cortas).
+    private static func autoSyncChecks(_ r: DiagnosticRecorder) async {
+        func name(_ payload: Data?) -> String? {
+            payload.flatMap { SyncService.merged(remote: $0, keepingDeviceFieldsOf: AppData()) }?.userName
+        }
+        func auto(_ s: AppStore) {
+            s.syncEnvironment?.autoSync = true
+            s.syncEnvironment?.autoSyncDelay = 0.01
+            s.syncEnvironment?.retryBase = 0.02
+        }
+
+        // Editar durante la subida no cancela la sincronización en marcha.
+        let fake = FakeSyncTransport()
+        fake.respectsCancellation = true
+        let s = syncedStore(fake)
+        auto(s)
+        fake.duringUpload = { s.data.userName = "Editado durante la subida" }
+        s.data.userName = "Primer cambio"
+        await waitUntil { fake.uploads.count >= 2 && !s.syncState.running }
+        r.expect(fake.cancelledUploads == 0 && s.syncState.error == nil && name(fake.uploads.last) == "Editado durante la subida",
+                 "Con la subida automática, editar durante la subida no la cancela ni da «Sin conexión»",
+                 "canceladas \(fake.cancelledUploads), subidas \(fake.uploads.count)")
+        s.syncEnvironment?.autoSync = false
+
+        // Tras un error de red se reintenta solo.
+        let flaky = FakeSyncTransport()
+        let f = syncedStore(flaky)
+        auto(f)
+        flaky.failures = 2
+        f.data.userName = "Sin conexión al principio"
+        await waitUntil { flaky.uploads.count == 1 && !f.syncState.running }
+        r.expect(flaky.fetches == 3 && f.syncState.error == nil && name(flaky.uploads.last) == "Sin conexión al principio",
+                 "Tras un error de red se reintenta solo, con espera creciente", "lecturas \(flaky.fetches)")
+        r.expect(AppStore.retryDelay(attempt: 1, base: 30) == 30 && AppStore.retryDelay(attempt: 3, base: 30) == 120
+                 && AppStore.retryDelay(attempt: 20, base: 30) == 900,
+                 "Los reintentos esperan 30 s, 1 min, 2 min… hasta 15 min")
+        f.syncEnvironment?.autoSync = false
+
+        // Lo pedido durante la última pasada permitida queda pendiente y se programa.
+        let busy = FakeSyncTransport()
+        let b = syncedStore(busy)
+        var edits = 0
+        busy.everyUpload = {
+            guard edits < AppStore.maxSyncPasses else { return }
+            edits += 1
+            b.data.userName = "Edición \(edits)"
+        }
+        auto(b)
+        b.data.userName = "Edición 0"
+        await waitUntil { busy.uploads.count > AppStore.maxSyncPasses && !b.syncState.running
+                          && b.syncEnvironment?.ledger.dirty == false }
+        r.expect(name(busy.uploads.last) == "Edición \(AppStore.maxSyncPasses)" && b.syncEnvironment?.ledger.dirty == false,
+                 "Un cambio hecho durante la última pasada no se pierde: queda pendiente y se sube después",
+                 "subidas \(busy.uploads.count)")
+        b.syncEnvironment?.autoSync = false
+    }
+
     /// B3, I3 · Las copias que se guardan al sincronizar no se pisan y se conservan.
     private static func snapshotChecks(_ r: DiagnosticRecorder) async {
         let fm = FileManager.default
@@ -2023,6 +2089,16 @@ final class FakeSyncTransport: SyncTransport {
     private(set) var fetches = 0
     var duringFetch: (() async -> Void)?
     var duringUpload: (() async -> Void)?
+    /// Se ejecuta en cada subida (no solo en la primera).
+    var everyUpload: (() async -> Void)?
+    /// Como URLSession: si la tarea se cancela durante la subida, falla.
+    var respectsCancellation = false
+    /// Subidas que se cancelaron a medias.
+    private(set) var cancelledUploads = 0
+    /// Las primeras `failures` lecturas fallan como sin conexión.
+    var failures = 0
+    /// La subida llega al servidor pero la respuesta se pierde (una vez).
+    var loseNextResponse = false
     private var counter = 0
 
     func setRemote(_ data: AppData, stamp: String) {
@@ -2031,6 +2107,10 @@ final class FakeSyncTransport: SyncTransport {
 
     func fetch(userID: String, token: String) async throws -> SyncService.Remote? {
         fetches += 1
+        if failures > 0 {
+            failures -= 1
+            throw URLError(.notConnectedToInternet)
+        }
         let answer = remote
         if let hook = duringFetch { duringFetch = nil; await hook() }
         return answer
@@ -2039,9 +2119,21 @@ final class FakeSyncTransport: SyncTransport {
     func upload(_ payload: Data, userID: String, device: String, token: String) async throws -> String {
         uploads.append(payload)
         if let hook = duringUpload { duringUpload = nil; await hook() }
+        if let hook = everyUpload { await hook() }
+        if respectsCancellation {
+            await Task.yield()
+            if Task.isCancelled {
+                cancelledUploads += 1
+                throw CancellationError()
+            }
+        }
         counter += 1
         let stamp = "subida-\(counter)"
         remote = SyncService.Remote(payload: payload, stamp: stamp, updatedAt: Date())
+        if loseNextResponse {
+            loseNextResponse = false
+            throw URLError(.networkConnectionLost)
+        }
         return stamp
     }
 }
