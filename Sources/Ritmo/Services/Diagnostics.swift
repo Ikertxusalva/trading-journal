@@ -50,7 +50,8 @@ final class DiagnosticRecorder {
 @MainActor
 enum Diagnostics {
     static let logicSections = ["Calendario", "Recordatorios", "Añadir rápido", "Hábitos", "Rutinas",
-                                "Retos", "Entreno", "Ejercicios propios", "Salud", "DetoxM", "Widgets", "Semana", "Datos", "Sincronización"]
+                                "Retos", "Entreno", "Ejercicios propios", "Salud", "DetoxM", "Widgets", "Semana", "Datos", "Sincronización",
+                                "Cuenta", "En directo", "iPhone"]
 
     /// Cuánto tardó cada sección en la última ejecución (para saber qué es lento).
     static var lastSuiteTimes: [(String, TimeInterval)] = []
@@ -2095,6 +2096,21 @@ enum Diagnostics {
         let ok = syncStore(SupabaseSyncTransport(session: okNet.session))
         await ok.syncNow()
         r.equal(ok.data.userName, "Desde tu cuenta", "Con la fila propia los datos de tu cuenta sí llegan")
+
+        // I6 · La respuesta de la subida también se comprueba: si dice que la fila es de otro, no se da por subido.
+        let upNet = DiagnosticNetwork { req in
+            if req.httpMethod == "POST" {
+                return (201, (try? JSONSerialization.data(withJSONObject: [["user_id": otherUser, "updated_at": "z"]])) ?? Data())
+            }
+            return (200, Data("[]".utf8))
+        }
+        let up = syncStore(SupabaseSyncTransport(session: upNet.session))
+        up.data.userName = "Para subir"
+        await up.syncNow()
+        r.expect(upNet.requests.contains { $0.httpMethod == "POST" } && up.syncEnvironment?.ledger.stamp == nil
+                 && up.syncEnvironment?.ledger.dirty == true && up.syncState.error == DataTexts.syncForeignRow,
+                 "Si la respuesta de la subida es de otro usuario, no se da por subido",
+                 up.syncState.error ?? "sin error")
 
         // La consulta barata de la marca también filtra y rechaza filas ajenas.
         let stampNet = DiagnosticNetwork { _ in
