@@ -64,6 +64,7 @@ enum Diagnostics {
             ("Hábitos", habits), ("Rutinas", routines), ("Retos", challenges), ("Entreno", workouts),
             ("Ejercicios propios", customExercises),
             ("Salud", health), ("DetoxM", detox), ("Widgets", widgets), ("Semana", weekly), ("Datos", dataChecks), ("Cuenta", account),
+            ("En directo", liveActivities),
         ]
         for (name, suite) in suites {
             r.section = name
@@ -940,6 +941,43 @@ enum Diagnostics {
         r.equal(DetoxSession(start: Date().addingTimeInterval(-1900), end: Date(), goalMinutes: 30).reachedGoal, true,
                 "Llegar a los minutos objetivo cuenta como conseguido")
         r.equal(4380.usageText, "1h 13m", "Los tiempos se escriben como «1h 13m»")
+    }
+
+    // MARK: En directo
+
+    private static func liveActivities(_ r: DiagnosticRecorder) {
+        #if canImport(ActivityKit) && os(iOS)
+        let s = fresh()
+        guard let plan = StarterPlans.all.first else { return }
+        s.install(plan)
+        guard let t = s.data.templates.first else { return }
+        s.startWorkout(from: t)
+        guard var session = s.activeSession else { return r.expect(false, "Hay entreno en curso") }
+        let total = session.exercises.flatMap(\.sets).count
+        let running = LiveActivities.workoutState(session, restEnd: nil, nextExercise: s.nextExerciseName)
+        r.expect(running.end == nil && running.countdownLabel == nil, "Sin descanso, la isla cuenta el tiempo del entreno")
+        r.equal(running.progress, 0, "Al empezar, el progreso del entreno es 0")
+        r.equal(running.title, t.name, "La isla muestra el nombre del entreno")
+
+        session.exercises[0].sets[0].done = true
+        let restEnd = Date().addingTimeInterval(90)
+        let resting = LiveActivities.workoutState(session, restEnd: restEnd, nextExercise: "Press militar")
+        r.equal(resting.end, restEnd, "En el descanso la isla cuenta hacia atrás")
+        r.equal(resting.countdownLabel, "Descanso", "La cuenta atrás se llama «Descanso»")
+        r.equal(resting.subtitle, "Siguiente: Press militar", "En el descanso se ve el siguiente ejercicio")
+        r.equal(resting.progress, 1 / Double(total), "El progreso cuenta las series hechas")
+        let over = LiveActivities.workoutState(session, restEnd: Date().addingTimeInterval(-5), nextExercise: nil)
+        r.expect(over.end == nil, "Un descanso ya pasado vuelve al tiempo del entreno")
+        s.discardWorkout()
+
+        let detox = DetoxSession(start: Date().addingTimeInterval(-600), end: nil, goalMinutes: 30)
+        let d = LiveActivities.detoxState(detox)
+        r.expect(d.end.map { abs($0.timeIntervalSince(detox.start) - 1800) < 1 } ?? false,
+                 "La desconexión cuenta atrás hasta su objetivo")
+        let reached = LiveActivities.detoxState(DetoxSession(start: Date().addingTimeInterval(-2000), end: nil, goalMinutes: 30))
+        r.expect(reached.end == nil && reached.subtitle == "Objetivo cumplido",
+                 "Al pasar el objetivo, la desconexión pasa a contar el tiempo")
+        #endif
     }
 
     // MARK: Semana

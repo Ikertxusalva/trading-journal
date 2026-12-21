@@ -29,6 +29,7 @@ targets:
         UILaunchScreen:
           UIColorName: LaunchBackground
         UIFileSharingEnabled: true
+        NSSupportsLiveActivities: true
         LSSupportsOpeningDocumentsInPlace: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         CFBundleURLTypes:

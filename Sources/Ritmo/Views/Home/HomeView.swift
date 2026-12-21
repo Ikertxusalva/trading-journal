@@ -701,6 +701,11 @@ struct FocusTimerView: View {
                         NotificationService.scheduleTimer(seconds: length * 60, title: "Sesión de foco completada",
                                                           body: "Buen trabajo. Tómate un respiro.",
                                                           id: NotificationService.focusID)
+                        #if canImport(ActivityKit)
+                        if let startedAt, let endDate {
+                            LiveActivities.show(.focus, LiveActivities.focusState(start: startedAt, end: endDate))
+                        }
+                        #endif
                     }
                 } else {
                     SecondaryButton(title: "Terminar ahora", systemImage: "stop.fill") { complete() }
@@ -734,6 +739,9 @@ struct FocusTimerView: View {
             if minutes > 0 { store.show("+\(minutes) min de foco", icon: "scope") }
         }
         NotificationService.cancelTimer(id: NotificationService.focusID)
+        #if canImport(ActivityKit)
+        LiveActivities.show(.focus, nil)
+        #endif
         endDate = nil
         startedAt = nil
         finished += 1

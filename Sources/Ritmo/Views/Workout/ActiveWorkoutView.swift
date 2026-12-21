@@ -112,6 +112,7 @@ struct ActiveWorkoutView: View {
                 }
             }
             .animation(.spring(response: 0.35, dampingFraction: 0.85), value: restEnd)
+        .onChange(of: restEnd) { _, end in store.setWorkoutRest(end) }
             .animation(.spring, value: prMessage)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
