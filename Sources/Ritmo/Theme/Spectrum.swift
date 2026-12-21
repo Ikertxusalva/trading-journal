@@ -68,6 +68,30 @@ struct SegmentedRing: View {
     }
 }
 
+/// Barra de progreso con el espectro (mismos colores que «Progreso de hoy»).
+struct SpectrumBar: View {
+    var progress: Double
+    var height: CGFloat = 8
+    var label: String = "Progreso"
+
+    var body: some View {
+        let p = min(1, max(0, progress))
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.fillStrong)
+                Capsule()
+                    .fill(Theme.spectrumHorizontal)
+                    .frame(width: p > 0 ? max(height, geo.size.width * p) : 0)
+            }
+        }
+        .frame(height: height)
+        .animation(.spring(response: 0.5, dampingFraction: 0.8), value: p)
+        .accessibilityElement()
+        .accessibilityLabel(label)
+        .accessibilityValue("\(Int(p * 100)) por ciento")
+    }
+}
+
 /// Fondo "aurora": manchas de color difusas (sustituye a una foto de portada).
 struct AuroraBackground: View {
     var intensity: Double = 1

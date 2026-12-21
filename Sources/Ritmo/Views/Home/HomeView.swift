@@ -668,7 +668,9 @@ struct FocusTimerView: View {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let remaining = max(0, (endDate ?? context.date.addingTimeInterval(Double(length * 60))).timeIntervalSince(context.date))
                     ZStack {
-                        ProgressRing(progress: endDate == nil ? 1 : remaining / Double(length * 60), lineWidth: 14, color: Theme.habit)
+                        SegmentedRing(progress: endDate == nil ? 1 : remaining / Double(length * 60),
+                                      segments: 30, lineWidth: 12, showKnob: endDate != nil)
+                            .accessibilityHidden(true) // el reloj de abajo ya dice el tiempo restante
                         VStack(spacing: 4) {
                             Text(remaining.clock)
                                 .font(.system(size: 56, weight: .light))
@@ -690,12 +692,12 @@ struct FocusTimerView: View {
                     HStack(spacing: 8) {
                         ForEach([15, 25, 45, 60, 90], id: \.self) { m in
                             Button { length = m } label: {
-                                Chip(title: "\(m) min", selected: length == m, tint: Theme.habit)
+                                Chip(title: "\(m) min", selected: length == m)
                             }
                             .buttonStyle(.plain)
                         }
                     }
-                    PrimaryButton(title: "Empezar", systemImage: "play.fill", tint: Theme.habit) {
+                    PrimaryButton(title: "Empezar", systemImage: "play.fill") {
                         startedAt = Date()
                         endDate = Date().addingTimeInterval(Double(length * 60))
                         NotificationService.scheduleTimer(seconds: length * 60, title: "Sesión de foco completada",
@@ -712,8 +714,8 @@ struct FocusTimerView: View {
                 }
                 let today = store.day(Date()).focusMinutes
                 VStack(spacing: 6) {
-                    ProgressView(value: Double(min(today, store.data.focusGoal)), total: Double(max(1, store.data.focusGoal)))
-                        .tint(Theme.habit)
+                    SpectrumBar(progress: Double(today) / Double(max(1, store.data.focusGoal)), label: "Objetivo de foco de hoy")
+                        .accessibilityHidden(true) // el texto de abajo ya lo dice
                     Text("Hoy: \(today) de \(store.data.focusGoal) min de foco")
                         .font(.subheadline)
                         .foregroundStyle(Theme.textSecondary)
@@ -721,7 +723,7 @@ struct FocusTimerView: View {
                 Spacer()
             }
             .padding(24)
-            .background(Theme.background)
+            .background(AuroraBackground(intensity: 0.45).ignoresSafeArea())
             .navigationTitle("Foco")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
