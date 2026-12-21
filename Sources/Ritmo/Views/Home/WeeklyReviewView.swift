@@ -118,6 +118,7 @@ struct WeeklyReviewSheet: View {
                         .card()
                     metrics(r)
                     if !r.habits.isEmpty { habits(r) }
+                    InsightsCard(limit: 5)
                     reflection
                     PrimaryButton(title: "Guardar revisión", systemImage: "checkmark") {
                         store.saveWeeklyReview(week: week, wentWell: wentWell, toChange: toChange,

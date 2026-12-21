@@ -27,6 +27,7 @@ struct HomeView: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
                 WeeklyCard()
+                InsightsCard()
                 remindersCard
                 intentionCard
             }
