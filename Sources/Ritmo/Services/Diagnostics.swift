@@ -1941,6 +1941,29 @@ enum Diagnostics {
         }
         r.equal(copies(Backup.beforeSyncPrefix, downDir).count, 2, "Cada bajada guarda antes lo de aquí sin pisar la copia anterior")
 
+        // I2 · La subida llegó al servidor pero se perdió la respuesta: no es un conflicto.
+        let lostDir = dir.appendingPathComponent("respuesta-perdida")
+        let lost = FakeSyncTransport()
+        let l = syncedStore(lost, directory: lostDir)
+        l.data.userName = "Subido sin respuesta"
+        lost.loseNextResponse = true
+        await l.syncNow()
+        let failedFirst = l.syncState.error != nil
+        await l.syncNow()
+        r.expect(failedFirst && lost.uploads.count == 1 && l.syncState.error == nil
+                 && copies(Backup.replacedAccountPrefix, lostDir).isEmpty && l.syncEnvironment?.ledger.dirty == false,
+                 "Si se pierde la respuesta de una subida, después se reconoce y no se vuelve a subir ni cuenta como conflicto",
+                 "subidas \(lost.uploads.count), copias \(copies(Backup.replacedAccountPrefix, lostDir).count)")
+        l.data.userName = "Y luego otro cambio"
+        lost.loseNextResponse = true
+        await l.syncNow()
+        l.data.userName = "Cambio tras la respuesta perdida"
+        await l.syncNow()
+        r.expect(lost.uploads.count == 3 && copies(Backup.replacedAccountPrefix, lostDir).isEmpty
+                 && l.syncEnvironment?.ledger.dirty == false,
+                 "Con cambios después de una respuesta perdida se suben sin tratarlos como conflicto",
+                 "subidas \(lost.uploads.count), copias \(copies(Backup.replacedAccountPrefix, lostDir).count)")
+
         // I3 · Restaurar una copia en la hoja de recuperación: antes de subirla se guarda tu cuenta.
         let restoreDir = dir.appendingPathComponent("restaurar")
         let rf = FakeSyncTransport()

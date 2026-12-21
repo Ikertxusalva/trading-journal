@@ -80,6 +80,11 @@ final class SyncLedger {
         get { (get(AppStore.SyncKey.lastSync) as? Double).map { Date(timeIntervalSince1970: $0) } }
         set { put(newValue?.timeIntervalSince1970, AppStore.SyncKey.lastSync) }
     }
+    /// Huella de una subida empezada y aún sin respuesta (si se pierde, se reconoce después).
+    var pendingUploadDigest: String? {
+        get { get(AppStore.SyncKey.pendingUpload) as? String }
+        set { put(newValue, AppStore.SyncKey.pendingUpload) }
+    }
 
     var pause: SyncPause? {
         get {
@@ -165,6 +170,7 @@ extension AppStore {
         static let pausedFormat = "sync.pausedFormat"
         static let pausedApp = "sync.pausedApp"
         static let pausedSince = "sync.pausedSince"
+        static let pendingUpload = "sync.pendingUploadDigest"
         static let pauseCardHiddenUntil = "sync.pauseCardHiddenUntil"
     }
 
@@ -316,6 +322,19 @@ extension AppStore {
                 }
             }
             setSyncPause(nil, env)
+            // I2 · Tu cuenta cambió, pero su contenido es lo que subió este iPhone (se perdió la
+            // respuesta o la app pasó a segundo plano a mitad) o ya es igual que lo de aquí:
+            // no es un conflicto, se adopta su marca.
+            if let remote, remote.stamp != ledger.stamp {
+                let remoteDigest = SyncService.digest(remote.payload)
+                if remoteDigest == digest || remoteDigest == ledger.pendingUploadDigest {
+                    ledger.stamp = remote.stamp
+                    ledger.digest = remoteDigest
+                    dirty = remoteDigest != digest
+                    ledger.dirty = dirty
+                }
+            }
+            ledger.pendingUploadDigest = nil
             let merged = remote.flatMap { SyncService.mergedReporting(remote: $0.payload, keepingDeviceFieldsOf: data) }
             if let merged, merged.dropped > 0 {
                 // Algo de tu cuenta no se puede leer aquí: ni se baja (se perdería) ni se pisa.
@@ -335,8 +354,10 @@ extension AppStore {
                     // tu cuenta se guarda en Copias.
                     keepReplacedAccountCopy(remote.payload)
                 }
+                ledger.pendingUploadDigest = digest
                 let stamp = try await env.transport.upload(payload, userID: account.userID,
                                                            device: env.device, token: account.accessToken)
+                ledger.pendingUploadDigest = nil
                 ledger.stamp = stamp
                 ledger.digest = digest
                 keepAccountCopyOnNextUpload = false
