@@ -59,7 +59,7 @@ extension AppStore {
 
     /// Un recordatorio de «Hoy» sin fecha se fecha hoy, para que en el iPhone también salga hoy.
     func prepareRemindersForDeviceSync(now: Date = Date()) {
-        applyDevice { data in
+        applyDevice(automatic: true) { data in
             for i in data.reminders.indices
             where data.reminders[i].bucket == .today && data.reminders[i].dueDate == nil && !data.reminders[i].isDone {
                 data.reminders[i].dueDate = Calendar.app.startOfDay(for: now)
@@ -250,12 +250,29 @@ extension AppStore {
     #endif
 
     /// Aplica cambios traídos del iPhone sin que cuenten como cambios locales para el iPhone.
-    func applyDevice(_ change: (inout AppData) -> Void) {
+    ///
+    /// Para la sincronización con tu cuenta, lo que traes del Calendario o de Recordatorios
+    /// es tuyo (cuenta como cambio). Lo que solo apunta la app para enlazar cada elemento
+    /// (`externalKey`) o prepara antes de sincronizar (`automatic`) no cuenta.
+    func applyDevice(automatic: Bool = false, _ change: (inout AppData) -> Void) {
         var copy = data
         change(&copy)
         guard copy.events != data.events || copy.reminders != data.reminders else { return }
+        let onlyLinks = Self.withoutDeviceLinks(copy) == Self.withoutDeviceLinks(data)
         applyingDevice = true
-        data = copy
+        if automatic || onlyLinks {
+            automaticChange { data = copy }
+        } else {
+            data = copy
+        }
         applyingDevice = false
+    }
+
+    /// Eventos y recordatorios sin las marcas de enlace con el iPhone.
+    static func withoutDeviceLinks(_ d: AppData) -> AppData {
+        var d = d
+        for i in d.events.indices { d.events[i].externalKey = nil }
+        for i in d.reminders.indices { d.reminders[i].externalKey = nil }
+        return d
     }
 }

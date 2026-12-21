@@ -22,7 +22,7 @@ enum Appearance: Int, Codable, CaseIterable, Identifiable {
 
 /// Todo el estado de la app, persistido como JSON en el directorio de documentos.
 /// La decodificación tolera campos ausentes para migrar datos de versiones anteriores.
-struct AppData: Codable {
+struct AppData: Codable, Equatable {
     var userName = ""
     var events: [CalendarEvent] = []
     var reminders: [ReminderItem] = []
@@ -248,7 +248,8 @@ final class AppStore: ObservableObject {
     @Published var data: AppData {
         didSet {
             scheduleSave()
-            noteLocalChangeForSync()
+            // Lo propio del dispositivo (Salud, Tiempo de uso) no se sube: no cuenta como cambio.
+            if Self.changesSyncedData(from: oldValue, to: data) { noteLocalChangeForSync() }
             if oldValue.events != data.events || oldValue.reminders != data.reminders {
                 noteLocalChangeForDevice()
             }
@@ -285,6 +286,8 @@ final class AppStore: ObservableObject {
     var syncAgain = false
     /// Antes de la próxima subida, guardar en Copias la versión de tu cuenta (tras restaurar una copia).
     var keepAccountCopyOnNextUpload = false
+    /// > 0 mientras la app cambia algo por su cuenta (ver `automaticChange`).
+    var automaticChangeDepth = 0
     /// Reintentos seguidos tras un error de sincronización (para esperar cada vez más).
     var syncRetryAttempt = 0
 
@@ -689,12 +692,15 @@ final class AppStore: ObservableObject {
         show("Aplazado a mañana", icon: "arrow.uturn.forward.circle.fill")
     }
 
-    /// Mueve "Mañana" a "Hoy" cuando cambia el día.
-    func rollOverReminders() {
-        let today = Date().startOfDay
-        for i in data.reminders.indices where data.reminders[i].bucket == .tomorrow {
-            if let due = data.reminders[i].dueDate, due <= today {
-                data.reminders[i].bucket = .today
+    /// Mueve "Mañana" a "Hoy" cuando cambia el día. Lo hace la app sola: no cuenta
+    /// como cambio tuyo para la sincronización (ver `automaticChange`).
+    func rollOverReminders(now: Date = Date()) {
+        let today = now.startOfDay
+        automaticChange {
+            for i in data.reminders.indices where data.reminders[i].bucket == .tomorrow {
+                if let due = data.reminders[i].dueDate, due <= today {
+                    data.reminders[i].bucket = .today
+                }
             }
         }
     }

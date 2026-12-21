@@ -1691,12 +1691,98 @@ enum Diagnostics {
     }
 
     private static func syncChecks(_ r: DiagnosticRecorder) async {
+        await automaticChangeChecks(r)
         await autoSyncChecks(r)
         await snapshotChecks(r)
         await ownRowChecks(r)
         await concurrentEditChecks(r)
         await recoveryChecks(r)
         await newerAccountChecks(r)
+    }
+
+    /// Lo que cambia la app sola (pasar «Mañana» a «Hoy», Salud, enlaces con el iPhone…)
+    /// no cuenta como cambio tuyo: por sí solo no se sube ni pisa tu cuenta.
+    private static func automaticChangeChecks(_ r: DiagnosticRecorder) async {
+        // Un iPhone que llevaba días sin abrirse: al abrir solo pasa «Mañana» a «Hoy».
+        let old = FakeSyncTransport()
+        let o = syncStore(old)
+        var base = AppData()
+        base.userName = "Base"
+        base.reminders = [ReminderItem(title: "Llamar", bucket: .tomorrow, dueDate: today.adding(days: -2))]
+        o.data = base
+        old.setRemote(base, stamp: "s0")
+        let ledger = o.syncEnvironment!.ledger
+        ledger.user = syncUser
+        ledger.stamp = "s0"
+        ledger.digest = SyncService.payload(base).map(SyncService.digest)
+        ledger.dirty = false
+        var newer = base
+        newer.userName = "Desde otro iPhone"
+        newer.reminders[0].title = "Llamar a Ana"
+        old.setRemote(newer, stamp: "s1")
+        let edits = ledger.userEdits
+        o.rollOverReminders()
+        r.expect(o.data.reminders.first?.bucket == .today && !ledger.dirty && ledger.userEdits == edits,
+                 "Pasar «Mañana» a «Hoy» al abrir la app no cuenta como cambio tuyo")
+        o.data.health = HealthSnapshot(days: [HealthDay(date: today, sleepMinutes: 400)])
+        r.expect(!ledger.dirty, "Un refresco de Salud tampoco, aunque haya cambios automáticos sin subir")
+        await o.syncNow()
+        r.expect(old.uploads.isEmpty && old.remote?.stamp == "s1",
+                 "Un iPhone viejo que al abrirse solo pasa «Mañana» a «Hoy» no pisa tu cuenta", "subidas \(old.uploads.count)")
+        r.expect(o.data.userName == "Desde otro iPhone" && o.data.reminders.first?.title == "Llamar a Ana",
+                 "Se baja lo de tu cuenta", o.data.userName)
+        r.expect(o.data.reminders.first?.bucket == .today,
+                 "Y el paso de «Mañana» a «Hoy» se vuelve a aplicar encima")
+
+        // Un cambio automático durante la subida no obliga a subir otra vez.
+        let up = FakeSyncTransport()
+        let u = syncedStore(up)
+        u.data.userName = "Cambio tuyo"
+        up.duringUpload = { u.automaticChange { u.data.waterGoal = 9 } }
+        await u.syncNow()
+        r.expect(up.uploads.count == 1 && u.syncEnvironment?.ledger.dirty == false,
+                 "Un cambio automático durante la subida no cuenta como cambio pendiente", "subidas \(up.uploads.count)")
+
+        // Calendario y Recordatorios del iPhone: enlazar no cuenta, lo que traes sí.
+        let dev = FakeSyncTransport()
+        let d = syncedStore(dev)
+        d.data.events = [CalendarEvent(title: "Cita", start: today, end: today.adding(days: 1))]
+        d.syncEnvironment?.ledger.dirty = false
+        d.applyDevice { $0.events[0].externalKey = "cal-1" }
+        r.expect(d.syncEnvironment?.ledger.dirty == false, "Enlazar un evento con el Calendario del iPhone no cuenta como cambio tuyo")
+        d.applyDevice { $0.events[0].title = "Cita con Ana" }
+        r.expect(d.syncEnvironment?.ledger.dirty == true, "Lo que cambias en el Calendario del iPhone sí cuenta como cambio tuyo")
+
+        // Al bajar se conservan los apuntes de este dispositivo.
+        var local = AppData()
+        let gym = WorkoutSession(name: "Pierna", start: today, exercises: [])
+        var savedGym = gym
+        savedGym.savedToHealth = true
+        local.sessions = [savedGym]
+        let event = CalendarEvent(title: "Cita", start: today, end: today, externalKey: "cal-1")
+        local.events = [event]
+        var remote = AppData()
+        var pendingGym = gym
+        pendingGym.savedToHealth = false
+        remote.sessions = [pendingGym]
+        var unlinked = event
+        unlinked.externalKey = nil
+        remote.events = [unlinked]
+        let kept = AppStore.keepingAutomaticState(of: local, in: remote)
+        r.expect(kept.sessions.first?.savedToHealth == true && kept.events.first?.externalKey == "cal-1",
+                 "Al bajar se conserva qué entrenos ya están en Salud y los enlaces con el Calendario (no se duplican)")
+
+        // Cuándo empezaron los cambios sin subir.
+        let since = FakeSyncTransport()
+        let sc = syncedStore(since)
+        sc.data.userName = "Primero"
+        let first = sc.syncEnvironment?.ledger.unsyncedSince
+        try? await Task.sleep(nanoseconds: 2_000_000)
+        sc.data.userName = "Segundo"
+        r.expect(first != nil && sc.syncEnvironment?.ledger.unsyncedSince == first,
+                 "Se recuerda la hora del primer cambio sin subir")
+        await sc.syncNow()
+        r.expect(sc.syncEnvironment?.ledger.unsyncedSince == nil, "Y se olvida al subirlo")
     }
 
     /// A5 · Tu cuenta tiene datos de una versión más nueva de Life OS.

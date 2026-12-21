@@ -64,9 +64,38 @@ final class SyncLedger {
         get { get(AppStore.SyncKey.digest) as? String }
         set { put(newValue, AppStore.SyncKey.digest) }
     }
+    /// Hay cambios tuyos sin subir (los automáticos de la app no cuentan).
     var dirty: Bool {
         get { get(AppStore.SyncKey.dirty) as? Bool ?? false }
-        set { put(newValue, AppStore.SyncKey.dirty) }
+        set {
+            put(newValue, AppStore.SyncKey.dirty)
+            if !newValue { unsyncedSince = nil }
+        }
+    }
+    /// Cuándo hiciste el primer cambio que aún no se ha subido.
+    var unsyncedSince: Date? {
+        get { (get(AppStore.SyncKey.unsyncedSince) as? Double).map { Date(timeIntervalSinceReferenceDate: $0) } }
+        set { put(newValue?.timeIntervalSinceReferenceDate, AppStore.SyncKey.unsyncedSince) }
+    }
+    /// Contador de cambios tuyos: así se sabe si cambiaste algo durante una subida o
+    /// una bajada sin confundirlo con lo que cambia la app sola.
+    var userEdits: Int {
+        get { get(AppStore.SyncKey.userEdits) as? Int ?? 0 }
+        set { put(newValue, AppStore.SyncKey.userEdits) }
+    }
+    /// `userEdits` cuando empezó la subida que aún no tiene respuesta.
+    var editsAtPendingUpload: Int? {
+        get { get(AppStore.SyncKey.editsAtPendingUpload) as? Int }
+        set { put(newValue, AppStore.SyncKey.editsAtPendingUpload) }
+    }
+
+    /// Apunta un cambio tuyo.
+    func noteUserEdit(at date: Date = Date()) {
+        // Si ya había cambios sin subir de antes de apuntar la fecha, se deja sin fecha.
+        if !dirty { unsyncedSince = date }
+        dirty = true
+        userEdits += 1
+        localModified = date
     }
     var localModified: Date? {
         get { (get(AppStore.SyncKey.localModified) as? Double).map { Date(timeIntervalSince1970: $0) } }
@@ -172,6 +201,9 @@ extension AppStore {
         static let pausedSince = "sync.pausedSince"
         static let pendingUpload = "sync.pendingUploadDigest"
         static let pauseCardHiddenUntil = "sync.pauseCardHiddenUntil"
+        static let unsyncedSince = "sync.unsyncedSince"
+        static let userEdits = "sync.userEdits"
+        static let editsAtPendingUpload = "sync.editsAtPendingUpload"
     }
 
     /// Versión de Life OS (CFBundleShortVersionString).
@@ -201,12 +233,53 @@ extension AppStore {
     }
 
     /// Llamado en cada cambio de `data`: lo apunta y sube a los pocos segundos.
+    /// Lo que cambia la app sola (`automaticChange`) no cuenta como cambio tuyo.
     func noteLocalChangeForSync() {
-        guard !applyingRemote, let env = syncEnvironment else { return }
-        env.ledger.dirty = true
-        env.ledger.localModified = Date()
+        guard !applyingRemote, automaticChangeDepth == 0, let env = syncEnvironment else { return }
+        env.ledger.noteUserEdit()
         guard canSync, env.autoSync else { return }
         scheduleSync(after: env.autoSyncDelay)
+    }
+
+    /// Cambios que hace la app sin que actúes (pasar «Mañana» a «Hoy», apuntar que un
+    /// entreno ya está en Salud, enlazar con el Calendario…). Se guardan, pero no cuentan
+    /// como cambios tuyos: por sí solos no se suben ni pisan tu cuenta. Si tu cuenta
+    /// cambió, se baja y se vuelven a aplicar encima (`keepingAutomaticState`).
+    func automaticChange(_ body: () -> Void) {
+        automaticChangeDepth += 1
+        defer { automaticChangeDepth -= 1 }
+        body()
+    }
+
+    /// Si un cambio toca lo que se sincroniza (no solo Salud o Tiempo de uso).
+    nonisolated static func changesSyncedData(from old: AppData, to new: AppData) -> Bool {
+        let deviceChanged = old.health != new.health || old.usage != new.usage
+            || old.healthLinked != new.healthLinked || old.screenTimeLinked != new.screenTimeLinked
+        guard deviceChanged else { return true }
+        var o = old
+        o.health = new.health
+        o.usage = new.usage
+        o.healthLinked = new.healthLinked
+        o.screenTimeLinked = new.screenTimeLinked
+        return o != new
+    }
+
+    /// Datos bajados de tu cuenta con lo que este dispositivo había apuntado por su cuenta:
+    /// entrenos ya guardados en Salud y enlaces con el Calendario y Recordatorios del iPhone.
+    /// (Sin esto se volverían a guardar en Salud o a exportar al Calendario.)
+    nonisolated static func keepingAutomaticState(of local: AppData, in remote: AppData) -> AppData {
+        var out = remote
+        let saved = Set(local.sessions.filter { $0.savedToHealth == true }.map(\.id))
+        for i in out.sessions.indices where saved.contains(out.sessions[i].id) { out.sessions[i].savedToHealth = true }
+        let eventKeys = Dictionary(local.events.compactMap { e in e.externalKey.map { (e.id, $0) } }, uniquingKeysWith: { a, _ in a })
+        for i in out.events.indices where out.events[i].externalKey == nil {
+            out.events[i].externalKey = eventKeys[out.events[i].id]
+        }
+        let reminderKeys = Dictionary(local.reminders.compactMap { r in r.externalKey.map { (r.id, $0) } }, uniquingKeysWith: { a, _ in a })
+        for i in out.reminders.indices where out.reminders[i].externalKey == nil {
+            out.reminders[i].externalKey = reminderKeys[out.reminders[i].id]
+        }
+        return out
     }
 
     /// Programa una sincronización. Si ya hay una en marcha no se cancela (se perdería
@@ -284,9 +357,6 @@ extension AppStore {
 
     static let maxSyncPasses = 4
 
-    /// Huella de tus datos tal como están ahora (lo que se subiría).
-    private var currentSyncDigest: String? { SyncService.payload(data).map(SyncService.digest) }
-
     /// Una pasada: lee la cuenta, decide y sube o baja. Devuelve false si falló.
     private func syncPass(_ env: SyncEnvironment) async -> Bool {
         let ledger = env.ledger
@@ -304,6 +374,8 @@ extension AppStore {
                 throw SyncService.SyncError.invalidResponse
             }
             let digest = SyncService.digest(payload)
+            // Cambios tuyos hasta esta foto: si hay más al terminar, quedan pendientes.
+            let editsAtStart = ledger.userEdits
             var dirty = ledger.dirty
             // Solo cambió algo propio del dispositivo (Salud…): no hay nada que subir.
             if dirty && digest == ledger.digest {
@@ -327,14 +399,21 @@ extension AppStore {
             // no es un conflicto, se adopta su marca.
             if let remote, remote.stamp != ledger.stamp {
                 let remoteDigest = SyncService.digest(remote.payload)
-                if remoteDigest == digest || remoteDigest == ledger.pendingUploadDigest {
+                if remoteDigest == digest {
                     ledger.stamp = remote.stamp
                     ledger.digest = remoteDigest
-                    dirty = remoteDigest != digest
+                    dirty = false
+                    ledger.dirty = false
+                } else if remoteDigest == ledger.pendingUploadDigest {
+                    ledger.stamp = remote.stamp
+                    ledger.digest = remoteDigest
+                    // Pendiente solo si cambiaste algo después de empezar esa subida.
+                    dirty = ledger.editsAtPendingUpload.map { ledger.userEdits != $0 } ?? true
                     ledger.dirty = dirty
                 }
             }
             ledger.pendingUploadDigest = nil
+            ledger.editsAtPendingUpload = nil
             let merged = remote.flatMap { SyncService.mergedReporting(remote: $0.payload, keepingDeviceFieldsOf: data) }
             if let merged, merged.dropped > 0 {
                 // Algo de tu cuenta no se puede leer aquí: ni se baja (se perdería) ni se pisa.
@@ -355,14 +434,17 @@ extension AppStore {
                     keepReplacedAccountCopy(remote.payload)
                 }
                 ledger.pendingUploadDigest = digest
+                ledger.editsAtPendingUpload = editsAtStart
                 let stamp = try await env.transport.upload(payload, userID: account.userID,
                                                            device: env.device, token: account.accessToken)
                 ledger.pendingUploadDigest = nil
+                ledger.editsAtPendingUpload = nil
                 ledger.stamp = stamp
                 ledger.digest = digest
                 keepAccountCopyOnNextUpload = false
-                // Solo cuenta como subido si lo subido es lo que hay ahora.
-                if currentSyncDigest == digest {
+                // Solo cuenta como subido si no cambiaste nada durante la subida (lo que
+                // cambie la app sola mientras tanto no hace falta subirlo).
+                if ledger.userEdits == editsAtStart {
                     ledger.dirty = false
                 } else {
                     ledger.dirty = true
@@ -370,9 +452,9 @@ extension AppStore {
                 }
             case .download:
                 guard let remote, remoteData != nil else { throw SyncService.SyncError.invalidResponse }
-                // Nunca se baja encima de cambios hechos mientras se leía la cuenta:
+                // Nunca se baja encima de cambios tuyos hechos mientras se leía la cuenta:
                 // se repite la pasada y esos cambios cuentan como pendientes.
-                guard currentSyncDigest == digest else {
+                guard ledger.userEdits == editsAtStart else {
                     ledger.dirty = true
                     syncAgain = true
                     break
@@ -381,9 +463,11 @@ extension AppStore {
                 guard let fresh = SyncService.merged(remote: remote.payload, keepingDeviceFieldsOf: data) else {
                     throw SyncService.SyncError.invalidResponse
                 }
-                applyRemote(fresh)
+                // Lo que la app había apuntado o cambiado sola se vuelve a aplicar encima.
+                applyRemote(Self.keepingAutomaticState(of: data, in: fresh))
+                rollOverReminders()
                 ledger.stamp = remote.stamp
-                ledger.digest = currentSyncDigest
+                ledger.digest = SyncService.digest(remote.payload)
                 ledger.dirty = false
             case .nothing:
                 if let remote { ledger.stamp = remote.stamp }
