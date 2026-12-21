@@ -131,8 +131,13 @@ final class AppStore: ObservableObject {
     }
     /// Sesión de entrenamiento en curso (se guarda también para sobrevivir a un cierre).
     @Published var activeSession: WorkoutSession? {
-        didSet { saveActiveSession() }
+        didSet {
+            saveActiveSession()
+            updateWorkoutActivity()
+        }
     }
+    /// Fin del descanso entre series en curso (para la actividad en directo).
+    var workoutRestEnd: Date?
 
     @Published var toast: Toast?
     /// Pestaña que debe abrirse (la piden Siri y los Atajos).
@@ -873,5 +878,35 @@ struct AgendaItem: Identifiable, Hashable {
         case .routine: "repeat"
         case .reminder: "bell.fill"
         }
+    }
+}
+
+// MARK: - Actividad en directo
+
+extension AppStore {
+    /// Nombre del siguiente ejercicio con series pendientes.
+    var nextExerciseName: String? {
+        activeSession?.exercises.first { $0.sets.contains { !$0.done } }.flatMap { exercise($0.exerciseID)?.name }
+    }
+
+    func setWorkoutRest(_ end: Date?) {
+        workoutRestEnd = end
+        updateWorkoutActivity()
+    }
+
+    func updateWorkoutActivity() {
+        #if canImport(ActivityKit) && os(iOS)
+        guard storage == .documents else { return }
+        LiveActivities.show(.workout, activeSession.map {
+            LiveActivities.workoutState($0, restEnd: workoutRestEnd, nextExercise: nextExerciseName)
+        })
+        #endif
+    }
+
+    func updateDetoxActivity() {
+        #if canImport(ActivityKit) && os(iOS)
+        guard storage == .documents else { return }
+        LiveActivities.show(.detox, activeDetox.map(LiveActivities.detoxState))
+        #endif
     }
 }

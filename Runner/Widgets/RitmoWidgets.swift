@@ -12,6 +12,7 @@ struct RitmoWidgetBundle: WidgetBundle {
         HabitsWidget()
         WorkoutWidget()
         SleepWidget()
+        LifeOSLiveActivity()
     }
 }
 

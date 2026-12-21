@@ -97,6 +97,7 @@ extension AppStore {
                                           title: "Desconexión completada",
                                           body: "Llevas \(minutes) min sin móvil. ¡Bien hecho!",
                                           id: NotificationService.detoxID)
+        updateDetoxActivity()
     }
 
     func stopDetox() {
@@ -104,6 +105,7 @@ extension AppStore {
         data.detoxSessions[i].end = Date()
         let s = data.detoxSessions[i]
         NotificationService.cancelTimer(id: NotificationService.detoxID)
+        updateDetoxActivity()
         show(s.reachedGoal
              ? "Objetivo cumplido · \(Int(s.duration).usageLong) sin móvil"
              : "Desconexión guardada · \(Int(s.duration).usageLong)",

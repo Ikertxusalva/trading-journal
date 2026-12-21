@@ -63,6 +63,7 @@ extension ActiveWorkoutView {
         }
         .foregroundStyle(Theme.textPrimary)
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: restEnd)
+        .onChange(of: restEnd) { _, end in store.setWorkoutRest(end) }
         .animation(.spring, value: prMessage)
         .animation(.snappy, value: focusIndex)
         .onAppear {
