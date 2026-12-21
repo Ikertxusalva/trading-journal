@@ -20,6 +20,8 @@ struct HomeView: View {
                 topBar
                 captureBar
                 DateHeaderCard(selectedDate: $selectedDate, remaining: summary.remaining)
+                DayTimeline(items: store.agenda(on: selectedDate))
+                agendaSection
                 if isToday, let next = store.nextUp() {
                     NextUpCard(item: next)
                         .transition(.move(edge: .top).combined(with: .opacity))
@@ -27,8 +29,6 @@ struct HomeView: View {
                 progressCard(summary)
                 WeeklyCard()
                 habitStrip
-                DayTimeline(items: store.agenda(on: selectedDate))
-                agendaSection
                 remindersCard
                 intentionCard
             }
@@ -121,27 +121,39 @@ struct HomeView: View {
 
     private func progressCard(_ s: AppStore.DaySummary) -> some View {
         VStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 10) {
                     MonoLabel(text: isToday ? "Progreso de hoy" : selectedDate.formatted("EEEEd"))
-                    Spacer()
                     HStack(spacing: 6) {
                         StatusDot(color: s.remaining == 0 ? Theme.positive : Theme.warning)
                         Text(s.remaining == 0 ? "Al día" : "\(s.remaining) pendientes")
-                            .font(Theme.Font.mono)
-                            .foregroundStyle(Theme.textSecondary)
+                            .font(.subheadline.weight(.medium))
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .background(Capsule().fill(.ultraThinMaterial))
+                    .overlay(Capsule().strokeBorder(Theme.stroke))
+                    Text(s.remaining == 0
+                         ? (s.progress > 0 ? "Todo hecho. Buen trabajo." : "Nada pendiente.")
+                         : "Una cosa a la vez. Vas por buen camino.")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 4)
+                ZStack {
+                    Circle().fill(.ultraThinMaterial)
+                    SegmentedRing(progress: s.progress, segments: 14, lineWidth: 7, showKnob: false)
+                        .padding(10)
+                    HStack(alignment: .firstTextBaseline, spacing: 1) {
+                        Text("\(Int((s.progress * 100).rounded()))")
+                            .font(.system(size: 34, weight: .light).monospacedDigit())
+                            .tracking(-1)
+                            .contentTransition(.numericText())
+                        Text("%").font(.system(size: 15, weight: .medium))
                     }
                 }
-                BigNumber(value: s.progress * 100, decimals: 0, suffix: "%", size: 44)
-                Text(s.remaining == 0
-                     ? (s.progress > 0 ? "Todo hecho. Buen trabajo." : "Nada pendiente.")
-                     : "Una cosa a la vez. Vas por buen camino.")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.textSecondary)
-                SegmentedBar(progress: s.progress, segments: 8, tint: Theme.positive)
-                    .padding(.top, 2)
+                .frame(width: 124, height: 124)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
 
             HStack(spacing: 10) {
                 MetricPill(value: "\(s.habitsDone)/\(s.habitsTotal)", label: "hábitos", icon: "checkmark.seal.fill", tint: Theme.habit) {
@@ -162,7 +174,10 @@ struct HomeView: View {
             }
         }
         .foregroundStyle(Theme.textPrimary)
-        .card()
+        .padding(18)
+        .background(AuroraBackground(intensity: 0.8))
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(Theme.stroke))
     }
 
     // MARK: Hábitos rápidos
@@ -254,7 +269,7 @@ struct HomeView: View {
     }
 }
 
-// MARK: - Tarjeta de fecha (invertida)
+// MARK: - Tarjeta de fecha (fondo aurora, como Entreno)
 
 struct DateHeaderCard: View {
     @Binding var selectedDate: Date
@@ -274,7 +289,8 @@ struct DateHeaderCard: View {
                     }
                     .font(.caption.weight(.bold))
                     .padding(.horizontal, 10).padding(.vertical, 5)
-                    .background(Capsule().fill(Theme.onInverse.opacity(0.15)))
+                    .background(Capsule().fill(.ultraThinMaterial))
+                    .overlay(Capsule().strokeBorder(Theme.stroke))
                 }
             }
 
@@ -292,16 +308,21 @@ struct DateHeaderCard: View {
                             Text(day.formatted("d"))
                                 .font(.system(size: 17, weight: .semibold))
                             Circle()
-                                .fill(store.hasActivity(on: day) ? (isSel ? Theme.inverse : Theme.onInverse) : Color.clear)
+                                .fill(store.hasActivity(on: day) ? (isSel ? Theme.onInverse : Theme.textPrimary) : Color.clear)
                                 .frame(width: 4, height: 4)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 9)
-                        .foregroundStyle(isSel ? Theme.inverse : Theme.onInverse)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(isSel ? Theme.onInverse : Theme.onInverse.opacity(day.isSameDay(Date()) ? 0.16 : 0.06))
-                        )
+                        .foregroundStyle(isSel ? Theme.onInverse : Theme.textPrimary)
+                        .background {
+                            let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            if isSel {
+                                shape.fill(Theme.inverse)
+                            } else {
+                                shape.fill(.ultraThinMaterial)
+                                    .overlay(shape.strokeBorder(day.isSameDay(Date()) ? Theme.textPrimary.opacity(0.35) : Theme.stroke))
+                            }
+                        }
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(day.formatted("EEEEdMMMM"))
@@ -314,9 +335,11 @@ struct DateHeaderCard: View {
                 }
             )
         }
-        .foregroundStyle(Theme.onInverse)
+        .foregroundStyle(Theme.textPrimary)
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Theme.inverse))
+        .background(AuroraBackground(intensity: 0.8))
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Theme.stroke))
     }
 }
 

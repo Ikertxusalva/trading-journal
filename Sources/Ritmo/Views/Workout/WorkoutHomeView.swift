@@ -27,7 +27,10 @@ struct WorkoutHomeView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     WorkoutHero(onLibrary: { showLibrary = true },
                                 onWeight: { showWeight = true },
-                                onReport: { showReport = true })
+                                onReport: { showReport = true },
+                                onFreeWorkout: { begin(.template(nil)) },
+                                onNewRoutine: { creatingTemplate = true },
+                                onPlans: { showPlans = true })
                     NextWorkoutCard(onStart: { t in begin(.template(t)) },
                                     onRepeat: { begin(.repeatLast) })
                     WeekSummaryCard { showReport = true }
