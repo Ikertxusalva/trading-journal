@@ -168,6 +168,21 @@ enum Diagnostics {
         let decoded = WidgetShared.encode(snap).flatMap { WidgetShared.decode(WidgetSnapshot.self, from: $0) }
         r.expect(decoded == snap, "El resumen se guarda y se lee sin perder nada")
 
+        let sleeper = fresh()
+        r.expect(sleeper.widgetSnapshot().sleep == nil, "Sin datos de Salud el widget de sueño no inventa nada")
+        sleeper.loadDemoHealth()
+        let night = sleeper.widgetSnapshot().sleep
+        r.expect(night.map { $0.minutes > 0 && $0.score != nil && $0.readiness != nil } == true,
+                 "El widget de sueño recibe la última noche, su puntuación y la preparación")
+        let withSleep = sleeper.widgetSnapshot()
+        r.expect(WidgetShared.encode(withSleep).flatMap { WidgetShared.decode(WidgetSnapshot.self, from: $0) } == withSleep,
+                 "El sueño se guarda y se lee en el resumen de los widgets")
+        if var raw = WidgetShared.encode(snap).flatMap({ try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) {
+            raw["sleep"] = nil
+            let old = (try? JSONSerialization.data(withJSONObject: raw)).flatMap { WidgetShared.decode(WidgetSnapshot.self, from: $0) }
+            r.expect(old != nil, "Los widgets leen resúmenes de versiones anteriores sin sueño")
+        }
+
         let tomorrow = Date().adding(days: 1)
         let moved = snap.adjusted(to: tomorrow)
         r.expect(moved.habits.allSatisfy { $0.value == 0 } && moved.doneCount == 0,
@@ -702,6 +717,51 @@ enum Diagnostics {
         r.equal(HealthSnapshot.readinessLabel(40), "Prioriza recuperar", "Menos de 60 → «Prioriza recuperar»")
         r.equal(good.baseline(\.restingHR, before: Date()), 60, "La media personal no incluye el día de hoy")
 
+        // Señales nocturnas: fiebre o respiración alta bajan la preparación.
+        var calm = days.map { d -> HealthDay in var x = d; x.wristTemp = 36.0; x.respiratoryRate = 14; return x }
+        var tonight = HealthDay(date: today, steps: 9000, sleepMinutes: 480, activeKcal: 500, restingHR: 55, hrv: 60)
+        tonight.wristTemp = 36.05; tonight.respiratoryRate = 14.2
+        let normal = HealthSnapshot(days: calm + [tonight])
+        tonight.wristTemp = 36.9; tonight.respiratoryRate = 16.5
+        let feverish = HealthSnapshot(days: calm + [tonight])
+        r.equal(normal.nightSignalScore(on: Date()), 1, "Temperatura y respiración normales no penalizan")
+        r.expect((feverish.readiness(on: Date()) ?? 100) < (normal.readiness(on: Date()) ?? 0),
+                 "Temperatura y respiración altas bajan la preparación")
+        r.equal(feverish.nightSignalWarning(on: Date()), "Temperatura +0.9 °C", "Avisa de la temperatura alta")
+        r.equal(normal.nightSignalWarning(on: Date()), nil, "Sin señales raras no hay aviso")
+        r.expect(HealthSnapshot(days: days).nightSignalScore(on: days.last!.date) == nil, "Sin reloj no hay señales nocturnas")
+        calm[0].wristTemp = nil
+
+        // Hora habitual de acostarse y aviso para dormir.
+        let beds = (1...7).reversed().map { back -> HealthDay in
+            var d = HealthDay(date: today.adding(days: -back + 1), sleepMinutes: 450)
+            d.bedtime = bed(back - 1, back % 2 == 0 ? 23 : 0, back % 2 == 0 ? 30 : 10)  // 23:30 y 0:10
+            return d
+        }
+        let usual = HealthSnapshot(days: beds).usualBedtime(before: Date())
+        let clock = usual.map { HealthSnapshot.clockTime(minutesAfterNoon: $0) }
+        r.expect(clock.map { ($0.hour == 23 && $0.minute >= 45) || ($0.hour == 0 && $0.minute == 0) } == true,
+                 "La hora media entre 23:30 y 0:10 cae cerca de medianoche",
+                 "Se obtuvo \(clock.map { "\($0.hour):\($0.minute)" } ?? "nada")")
+        r.equal(HealthSnapshot(days: Array(beds.suffix(2))).usualBedtime(before: Date()), nil,
+                "Con menos de 3 noches no se calcula la hora habitual")
+        r.expect(HealthSnapshot.clockTime(minutesAfterNoon: 690) == (23, 30), "690 min desde mediodía son las 23:30")
+        r.expect(HealthSnapshot.clockTime(minutesAfterNoon: 750) == (0, 30), "750 min desde mediodía son las 0:30")
+        let sb = fresh()
+        sb.data.health = HealthSnapshot(days: beds)
+        let reminder = sb.bedtimeReminderTime()
+        r.expect(reminder.map { $0.hour == 23 && (15...30).contains($0.minute) } == true,
+                 "El aviso para dormir llega 30 min antes de tu hora habitual",
+                 "Se obtuvo \(reminder.map { "\($0.hour):\($0.minute)" } ?? "nada")")
+        sb.data.bedtimeReminder = false
+        r.expect(sb.bedtimeReminderTime() == nil, "Con el aviso para dormir desactivado no se programa")
+        sb.data.bedtimeReminder = true
+        sb.loadDemoHealth()
+        r.expect(sb.bedtimeReminderTime() == nil, "Con datos de ejemplo no se programa el aviso para dormir")
+        let oldData = Data(#"{"userName":"Ana"}"#.utf8)
+        r.equal((try? JSONDecoder().decode(AppData.self, from: oldData))?.bedtimeReminder, true,
+                "El aviso para dormir viene activado en datos anteriores")
+
         var noSleep = good
         noSleep.days[noSleep.days.count - 1].sleepMinutes = 0
         r.expect(noSleep.readiness(on: Date()) != nil, "Sin sueño registrado se calcula con el pulso y la VFC")
@@ -853,7 +913,21 @@ enum Diagnostics {
         s.updateDay(mon) { $0.focusMinutes = 25 }
         s.updateDay(mon.adding(days: 1)) { $0.focusMinutes = 20 }
 
+        let hd = { (d: Date, h: Int, m: Int, rhr: Double) -> HealthDay in
+            var x = HealthDay(date: d, sleepMinutes: 450, restingHR: rhr); x.sleepAwake = 10
+            x.bedtime = Calendar.app.date(bySettingHour: h, minute: m, second: 0, of: d.adding(days: -1)); return x
+        }
+        s.data.health = HealthSnapshot(days:
+            (1...7).reversed().map { hd(mon.adding(days: -$0), 23, 0, 58) } +
+            [hd(mon, 23, 0, 61), hd(mon.adding(days: 1), 23, 20, 61), hd(mon.adding(days: 2), 1, 30, 61)])
+
         let rev = s.weeklyReview(for: wed, now: wed)
+        r.equal(rev.avgRestingHR, 61, "El informe semanal calcula el pulso en reposo medio")
+        r.equal(rev.restingHRDelta, 3, "Compara el pulso en reposo con la semana anterior")
+        r.equal("\(rev.regularNights)/\(rev.trackedNights)", "2/3", "Cuenta las noches a tu hora habitual")
+        r.expect(rev.avgSleepScore.map { (0...100).contains($0) } == true, "Calcula la calidad media del sueño")
+        r.expect(rev.sleepScoreDelta != nil, "Compara la calidad del sueño con la semana anterior")
+        r.expect(s.weeklyInsight(rev).contains("pulso en reposo"), "El resumen avisa si sube el pulso en reposo")
         r.equal(rev.daysElapsed, 3, "La semana solo cuenta los días ya vividos")
         r.equal(rev.habits.first { $0.habit.name == "Leer" }.map { "\($0.done)/\($0.due)" }, "3/3", "Cuenta los días cumplidos de cada hábito")
         r.expect(abs((rev.habitRate ?? 0) - 4.0 / 6.0) < 0.001, "El % de hábitos es la media de los días",

@@ -55,6 +55,8 @@ struct AppData: Codable {
     var saveWorkoutsToHealth = true
     /// Aviso el domingo por la tarde para hacer la revisión semanal.
     var weeklyReviewReminder = true
+    /// Aviso 30 min antes de tu hora habitual de acostarte (calculada con Salud).
+    var bedtimeReminder = true
     var stepGoal = 8000
     var weeklyWorkoutGoal = 4
     // v3.2: revisión semanal (clave = DayKey del lunes de la semana)
@@ -67,6 +69,7 @@ struct AppData: Codable {
         case customExercises, days, waterGoal, focusGoal, seeded, appearance, onboarded, weightIncrement, hapticsEnabled
         case usage, appCategories, detoxSessions, dailyLimitMinutes, screenTimeLinked
         case health, healthLinked, saveWorkoutsToHealth, weeklyReviewReminder, stepGoal, weeklyWorkoutGoal
+        case bedtimeReminder
         case weeks
     }
 
@@ -103,6 +106,7 @@ struct AppData: Codable {
         healthLinked = v(.healthLinked, false)
         saveWorkoutsToHealth = v(.saveWorkoutsToHealth, true)
         weeklyReviewReminder = v(.weeklyReviewReminder, true)
+        bedtimeReminder = v(.bedtimeReminder, true)
         stepGoal = v(.stepGoal, 8000)
         weeklyWorkoutGoal = v(.weeklyWorkoutGoal, 4)
         weeks = v(.weeks, [:])
@@ -241,6 +245,7 @@ final class AppStore: ObservableObject {
         data.habits.forEach(NotificationService.schedule(habit:))
         data.routines.forEach(NotificationService.schedule(routine:))
         scheduleWeeklyReviewReminder()
+        scheduleBedtimeReminder()
     }
 
     // MARK: Captura inteligente

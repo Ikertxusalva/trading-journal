@@ -61,13 +61,26 @@ extension AppStore {
             workout.readinessLabel = HealthSnapshot.readinessLabel(r)
         }
 
+        // Sueño: la noche más reciente con datos (hoy o ayer).
+        var sleep: WidgetSnapshot.Sleep?
+        if let h = data.health,
+           let night = [now, now.adding(days: -1)].lazy.compactMap({ d in h.day(d).flatMap { $0.sleepMinutes > 0 ? $0 : nil } }).first {
+            let score = h.sleepScore(on: night.date)
+            let r = h.readiness(on: night.date)
+            sleep = WidgetSnapshot.Sleep(
+                score: score, label: score.map(HealthSnapshot.sleepScoreLabel), minutes: night.sleepMinutes,
+                bedtime: WidgetSnapshot.stamp(night.bedtime), wakeTime: WidgetSnapshot.stamp(night.wakeTime),
+                deep: night.sleepDeep, rem: night.sleepREM, core: night.sleepCore, awake: night.sleepAwake,
+                readiness: r, readinessLabel: r.map(HealthSnapshot.readinessLabel))
+        }
+
         return WidgetSnapshot(
             generatedAt: WidgetSnapshot.stamp(now), dayKey: WidgetSnapshot.key(now), userName: data.userName,
             doneCount: daySummary.done, totalCount: daySummary.total,
             habitsDone: daySummary.habitsDone, habitsTotal: daySummary.habitsTotal,
             tasksDone: daySummary.tasksDone, tasksTotal: daySummary.tasksTotal,
             water: daySummary.water, waterGoal: data.waterGoal,
-            agenda: timeline, habits: habits, workout: workout)
+            agenda: timeline, habits: habits, workout: workout, sleep: sleep)
     }
 
     /// Escribe el resumen para los widgets y les pide que se actualicen.

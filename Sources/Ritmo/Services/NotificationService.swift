@@ -108,6 +108,19 @@ enum NotificationService {
     static let detoxID = "ritmo-detox-timer"
     static let testID = "ritmo-test"
     static let weeklyReviewID = "ritmo-weekly-review"
+    static let bedtimeID = "ritmo-bedtime"
+
+    /// Aviso diario para irte a dormir (nil lo quita).
+    static func scheduleBedtime(at time: (hour: Int, minute: Int)?) {
+        cancelTimer(id: bedtimeID)
+        guard let time else { return }
+        var comps = DateComponents()
+        comps.hour = time.hour
+        comps.minute = time.minute
+        add(id: bedtimeID, title: "Hora de ir preparándote",
+            body: "En 30 minutos sueles acostarte. Deja el móvil y baja la luz para dormir mejor.",
+            trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: true))
+    }
 
     /// Aviso de la revisión semanal (uno solo pendiente; nil lo quita).
     static func scheduleWeeklyReview(at date: Date?) {
