@@ -86,7 +86,8 @@ extension AppStore {
     /// Escribe el resumen para los widgets y les pide que se actualicen.
     /// Solo con datos reales (nunca en pruebas ni en el diagnóstico).
     func publishWidgets() {
-        guard storage == .documents else { return }
+        // Con un problema al abrir sin resolver, los widgets se quedan con lo último bueno.
+        guard storage == .documents, Self.widgetsMayChange(problem: dataProblem) else { return }
         let snapshot = widgetSnapshot()
         guard snapshot != lastWidgetSnapshot else { return }
         lastWidgetSnapshot = snapshot
@@ -99,7 +100,8 @@ extension AppStore {
 
     /// Aplica lo que marcaste en los widgets mientras la app estaba cerrada.
     func applyWidgetActions() {
-        guard storage == .documents else { return }
+        // Las marcas hechas en los widgets esperan (sin borrarse) a que se resuelva el problema.
+        guard storage == .documents, Self.widgetsMayChange(problem: dataProblem) else { return }
         let actions = WidgetShared.readActions()
         guard !actions.isEmpty else { return }
         applyWidgetActions(actions)

@@ -306,7 +306,9 @@ final class AppStore: ObservableObject {
 
     /// Dónde se guardan los datos. `.memory` no lee ni escribe en disco
     /// (diagnóstico, tests y pruebas de interfaz: nunca tocan tus datos reales).
-    enum Storage { case documents, memory }
+    /// `.directory` lee y escribe `ritmo.json` en esa carpeta como en la app, pero sin
+    /// widgets, Salud, copias automáticas ni cuenta (pruebas del arranque y del guardado).
+    enum Storage: Equatable { case documents, memory, directory(URL) }
 
     let storage: Storage
     private let fileURL: URL?
@@ -317,16 +319,22 @@ final class AppStore: ObservableObject {
 
     init(storage: Storage = .documents) {
         self.storage = storage
-        guard storage == .documents else {
+        let dir: URL
+        switch storage {
+        case .memory:
             fileURL = nil
             activeURL = nil
             data = AppData()
             data.seeded = true
             data.onboarded = true
             return
+        case .documents:
+            syncEnvironment = .live()
+            recordsDefaults = .standard
+            dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        case .directory(let folder):
+            dir = folder
         }
-        syncEnvironment = .live()
-        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let fileURL = dir.appendingPathComponent("ritmo.json")
         let activeURL = dir.appendingPathComponent("ritmo-active-workout.json")
         self.fileURL = fileURL
@@ -336,9 +344,10 @@ final class AppStore: ObservableObject {
         data = start.data
         dataProblem = outcome.problem
         droppedOnLoad = outcome.dropped
-        recordsDefaults = .standard
-        dataIncident = DataRecords.load(DataRecords.incidentKey, from: .standard)
-        dropReport = DataRecords.load(DataRecords.dropKey, from: .standard)
+        if let defaults = recordsDefaults {
+            dataIncident = DataRecords.load(DataRecords.incidentKey, from: defaults)
+            dropReport = DataRecords.load(DataRecords.dropKey, from: defaults)
+        }
         recordLoad(outcome)
         if let raw = try? Data(contentsOf: activeURL) {
             activeSession = try? JSONDecoder().decode(WorkoutSession.self, from: raw)

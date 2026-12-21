@@ -1470,6 +1470,26 @@ enum Diagnostics {
         let afterRotation = (try? fm.contentsOfDirectory(atPath: copies.path))?.filter { $0.hasPrefix(DataLoad.unreadablePrefix) } ?? []
         r.equal(afterRotation.count, 2, "La rotación de copias diarias no borra los archivos apartados")
 
+        // B1 · Con el archivo dañado sin resolver no se escribe ritmo.json (si no, al reabrir
+        // la app arrancaría vacía y sin avisar).
+        let app = dir.appendingPathComponent("app-\(UUID().uuidString)")
+        try? fm.createDirectory(at: app, withIntermediateDirectories: true)
+        try? damaged.write(to: app.appendingPathComponent("ritmo.json"))
+        let opened = AppStore(storage: .directory(app))
+        r.expect(opened.dataProblem != nil && opened.data.habits.isEmpty && opened.data.reminders.isEmpty,
+                 "Al abrir un archivo dañado la app no siembra datos de ejemplo")
+        opened.data.userName = "Sin decidir"
+        opened.saveNow()
+        r.expect(!fm.fileExists(atPath: app.appendingPathComponent("ritmo.json").path),
+                 "Con el problema sin resolver no se escribe un ritmo.json vacío (al salir de la app tampoco)")
+        try? damaged.write(to: app.appendingPathComponent("ritmo.json"))
+        let again2 = AppStore(storage: .directory(app))
+        again2.resolveDataProblemStartingFresh()
+        r.expect(again2.dataProblem == nil && fm.fileExists(atPath: app.appendingPathComponent("ritmo.json").path),
+                 "Al resolverlo ya se guarda con normalidad")
+        r.expect(!AppStore.widgetsMayChange(problem: .unreadable(setAside: app)) && AppStore.widgetsMayChange(problem: nil),
+                 "Con el problema sin resolver no se tocan los widgets (ni sus marcas pendientes)")
+
         // Archivo que no se puede leer (aquí, una carpeta con su nombre): se deja en su sitio.
         try? fm.createDirectory(at: file, withIntermediateDirectories: true)
         let locked = DataLoad.load(fileURL: file, backupDir: copies)

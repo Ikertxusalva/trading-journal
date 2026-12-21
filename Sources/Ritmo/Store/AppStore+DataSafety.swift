@@ -148,8 +148,13 @@ extension AppStore {
     /// Mientras haya un problema sin resolver no se escriben copias ni se sincroniza.
     var dataIsSafeToShare: Bool { dataProblem == nil }
 
-    /// Si el archivo no se pudo leer, no se escribe encima.
-    var writesBlocked: Bool { dataProblem == .locked }
+    /// Con un problema al abrir sin resolver no se escribe `ritmo.json` (ni al guardar
+    /// ahora ni con el guardado diferido): si se escribiera vacío, al reabrir la app ya
+    /// no sabría que hubo un problema.
+    var writesBlocked: Bool { dataProblem != nil }
+
+    /// Los widgets (publicar datos y aplicar las marcas hechas en ellos) solo sin problema pendiente.
+    static func widgetsMayChange(problem: DataProblem?) -> Bool { problem == nil }
 
     /// Apunta para Diagnóstico lo que pasó al abrir.
     func recordLoad(_ outcome: DataLoadOutcome, now: Date = Date()) {
