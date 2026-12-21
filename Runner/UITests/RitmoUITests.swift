@@ -56,7 +56,9 @@ final class RitmoUITests: XCTestCase {
     /// Desplaza la pantalla hasta que el elemento se pueda tocar.
     private func scrollTo(_ e: XCUIElement, maxSwipes: Int = 8) {
         var n = 0
-        while !(e.exists && e.isHittable) && n < maxSwipes {
+        // Además de visible, que quede lejos del borde inferior (barra de inicio).
+        let bottom = app.windows.firstMatch.frame.maxY - 120
+        while !(e.exists && e.isHittable && e.frame.maxY < bottom) && n < maxSwipes {
             app.swipeUp()
             n += 1
         }
