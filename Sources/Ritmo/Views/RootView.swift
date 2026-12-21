@@ -222,36 +222,59 @@ struct FloatingTabBar: View {
 struct ActiveWorkoutBanner: View {
     @EnvironmentObject var store: AppStore
     var onTap: () -> Void
+    @State private var confirmDiscard = false
 
     var body: some View {
-        Button(action: onTap) {
-            TimelineView(.periodic(from: .now, by: 1)) { _ in
-                HStack(spacing: 12) {
-                    IconBadge(systemName: "figure.strengthtraining.traditional", tint: Theme.workout, size: 36, filled: true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(store.activeSession?.name ?? "")
-                            .font(.subheadline.weight(.semibold))
-                        Text("En curso · \((store.activeSession?.duration ?? 0).clock) · \(store.activeSession?.completedSets ?? 0) series")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(Theme.textSecondary)
+        HStack(spacing: 8) {
+            Button(action: onTap) {
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    HStack(spacing: 12) {
+                        IconBadge(systemName: "figure.strengthtraining.traditional", tint: Theme.workout, size: 36, filled: true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(store.activeSession?.name ?? "")
+                                .font(.subheadline.weight(.semibold))
+                            Text("En curso · \((store.activeSession?.duration ?? 0).clock) · \(store.activeSession?.completedSets ?? 0) series")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                        Spacer()
+                        Text("Abrir")
+                            .font(.caption.weight(.bold))
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .foregroundStyle(Theme.onInverse)
+                            .background(Capsule().fill(Theme.workout))
                     }
-                    Spacer()
-                    Text("Abrir")
-                        .font(.caption.weight(.bold))
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .foregroundStyle(Theme.onInverse)
-                        .background(Capsule().fill(Theme.workout))
+                    .foregroundStyle(Theme.textPrimary)
+                    .contentShape(Rectangle())
                 }
-                .foregroundStyle(Theme.textPrimary)
             }
-            .padding(10)
-            .background(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(.regularMaterial)
-                    .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Theme.stroke))
-            )
+            .buttonStyle(.plain)
+            .accessibilityLabel("Entreno en curso. Abrir.")
+
+            Button { confirmDiscard = true } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(Theme.fillStrong))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Descartar entreno")
         }
-        .pressable()
-        .accessibilityLabel("Entreno en curso. Abrir.")
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(.regularMaterial)
+                .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Theme.stroke))
+        )
+        .confirmationDialog("¿Descartar entreno?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+            Button("Descartar", role: .destructive) {
+                NotificationService.cancelRest()
+                store.discardWorkout()
+            }
+            Button("Seguir entrenando", role: .cancel) {}
+        } message: {
+            Text("Se borrará el entreno en curso y no se guardará nada.")
+        }
     }
 }

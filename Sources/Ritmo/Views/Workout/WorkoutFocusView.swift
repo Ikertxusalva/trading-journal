@@ -78,14 +78,8 @@ extension ActiveWorkoutView {
     // MARK: Cabecera
 
     private func focusHeader(_ s: WorkoutSession, _ idx: Int) -> some View {
-        ZStack {
-            VStack(spacing: 2) {
-                Text(s.name).font(.system(size: 20, weight: .semibold)).tracking(-0.4).lineLimit(1)
-                Text(s.exercises.isEmpty ? "Sin ejercicios" : "Ejercicio \(idx + 1) de \(s.exercises.count)")
-                    .font(.subheadline).foregroundStyle(Theme.textSecondary)
-            }
-            .padding(.horizontal, 60)
-            HStack {
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
                 CircleButton(systemImage: "chevron.down", size: 46, label: "Minimizar") { dismiss() }
                 Spacer()
                 Menu {
@@ -106,6 +100,12 @@ extension ActiveWorkoutView {
                 }
                 .foregroundStyle(Theme.textPrimary)
                 .accessibilityLabel("Tiempo y opciones del entreno")
+                CircleButton(systemImage: "xmark", size: 46, label: "Descartar entreno") { confirmDiscard = true }
+            }
+            VStack(spacing: 2) {
+                Text(s.name).font(.system(size: 20, weight: .semibold)).tracking(-0.4).lineLimit(1)
+                Text(s.exercises.isEmpty ? "Sin ejercicios" : "Ejercicio \(idx + 1) de \(s.exercises.count)")
+                    .font(.subheadline).foregroundStyle(Theme.textSecondary)
             }
         }
         .padding(.top, 8)
