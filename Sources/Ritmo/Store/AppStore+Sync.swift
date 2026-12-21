@@ -84,13 +84,14 @@ final class SyncLedger {
     var pause: SyncPause? {
         get {
             guard let format = get(AppStore.SyncKey.pausedFormat) as? Int else { return nil }
-            let since = (get(AppStore.SyncKey.pausedSince) as? Double).map { Date(timeIntervalSince1970: $0) } ?? Date()
+            // Con la referencia nativa de Date la ida y vuelta es exacta.
+            let since = (get(AppStore.SyncKey.pausedSince) as? Double).map { Date(timeIntervalSinceReferenceDate: $0) } ?? Date()
             return SyncPause(remoteFormat: format, remoteApp: get(AppStore.SyncKey.pausedApp) as? String, since: since)
         }
         set {
             put(newValue?.remoteFormat, AppStore.SyncKey.pausedFormat)
             put(newValue?.remoteApp, AppStore.SyncKey.pausedApp)
-            put(newValue?.since.timeIntervalSince1970, AppStore.SyncKey.pausedSince)
+            put(newValue?.since.timeIntervalSinceReferenceDate, AppStore.SyncKey.pausedSince)
         }
     }
     /// «Ahora no» en la tarjeta de Inicio la oculta hasta esta fecha.
@@ -154,7 +155,6 @@ extension AppStore {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
     }
 
-    static let syncBackupName = "LifeOS-antes-de-sincronizar.json"
 
     var syncEnabled: Bool {
         get { syncEnvironment?.ledger.enabled ?? false }
@@ -276,15 +276,17 @@ extension AppStore {
 
             switch decision {
             case .upload:
-                if let remote, ledger.stamp != nil, remote.stamp != ledger.stamp {
-                    // Tu cuenta cambió desde otro dispositivo y aquí hay cambios sin subir:
-                    // ganan los de aquí, pero la versión de tu cuenta se guarda en Copias.
+                if let remote, (ledger.stamp != nil && remote.stamp != ledger.stamp) || keepAccountCopyOnNextUpload {
+                    // Tu cuenta cambió desde otro dispositivo y aquí hay cambios sin subir (ganan
+                    // los de aquí), o se va a subir una copia restaurada: antes, la versión de
+                    // tu cuenta se guarda en Copias.
                     keepReplacedAccountCopy(remote.payload)
                 }
                 let stamp = try await env.transport.upload(payload, userID: account.userID,
                                                            device: env.device, token: account.accessToken)
                 ledger.stamp = stamp
                 ledger.digest = digest
+                keepAccountCopyOnNextUpload = false
                 // Solo cuenta como subido si lo subido es lo que hay ahora.
                 if currentSyncDigest == digest {
                     ledger.dirty = false
@@ -350,20 +352,16 @@ extension AppStore {
         objectWillChange.send()
     }
 
-    static let replacedAccountCopyName = "LifeOS-cuenta-sustituida.json"
-
-    /// Guarda en Copias la versión de tu cuenta que se va a sustituir.
+    /// Guarda en Copias (con nombre único) la versión de tu cuenta que se va a sustituir.
     private func keepReplacedAccountCopy(_ payload: Data) {
         guard let local = localBackupDirectory else { return }
-        try? FileManager.default.createDirectory(at: local, withIntermediateDirectories: true)
-        try? payload.write(to: local.appendingPathComponent(Self.replacedAccountCopyName), options: .atomic)
+        try? Backup.writeSnapshot(payload, prefix: Backup.replacedAccountPrefix, in: local)
     }
 
-    /// Sustituye tus datos por los de la nube, guardando antes los de aquí en Copias.
+    /// Sustituye tus datos por los de tu cuenta, guardando antes los de aquí en Copias.
     func applyRemote(_ remote: AppData) {
         if let local = localBackupDirectory, let raw = Backup.encode(data) {
-            try? FileManager.default.createDirectory(at: local, withIntermediateDirectories: true)
-            try? raw.write(to: local.appendingPathComponent(Self.syncBackupName), options: .atomic)
+            try? Backup.writeSnapshot(raw, prefix: Backup.beforeSyncPrefix, in: local)
         }
         applyingRemote = true
         data = remote

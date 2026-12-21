@@ -1613,8 +1613,8 @@ enum Diagnostics {
     nonisolated static let otherUser = "22222222-aaaa-4bbb-8ccc-000000000002"
 
     /// Almacén en memoria que sincroniza con `transport` como si hubiera sesión.
-    static func syncStore(_ transport: SyncTransport, user: String = syncUser) -> AppStore {
-        let s = fresh()
+    static func syncStore(_ transport: SyncTransport, user: String = syncUser, directory: URL? = nil) -> AppStore {
+        let s = directory.map { AppStore(storage: .directory($0)) } ?? fresh()
         let account = AuthService.Account(userID: user, email: nil, provider: "email", accessToken: "token",
                                           refreshToken: "refresh", expiresAt: .distantFuture)
         s.syncEnvironment = SyncEnvironment(transport: transport, ledger: .inMemory(), isSignedIn: { true },
@@ -1630,6 +1630,7 @@ enum Diagnostics {
     }
 
     private static func syncChecks(_ r: DiagnosticRecorder) async {
+        await snapshotChecks(r)
         await ownRowChecks(r)
         await concurrentEditChecks(r)
         await recoveryChecks(r)
@@ -1753,8 +1754,8 @@ enum Diagnostics {
     }
 
     /// Almacén ya sincronizado con `fake` (versión «s0» con `name` en ambos lados).
-    static func syncedStore(_ fake: FakeSyncTransport, name: String = "Base") -> AppStore {
-        let s = syncStore(fake)
+    static func syncedStore(_ fake: FakeSyncTransport, name: String = "Base", directory: URL? = nil) -> AppStore {
+        let s = syncStore(fake, directory: directory)
         var base = AppData()
         base.userName = name
         base.habits = [Habit(name: "Leer")]
@@ -1833,6 +1834,74 @@ enum Diagnostics {
         await s5.syncNow()
         r.expect(s5.data.userName == "Otro dispositivo" && down.uploads.isEmpty,
                  "Sin cambios aquí, los de otro dispositivo se bajan", s5.data.userName)
+    }
+
+    /// B3, I3 · Las copias que se guardan al sincronizar no se pisan y se conservan.
+    private static func snapshotChecks(_ r: DiagnosticRecorder) async {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("lifeos-sync-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: dir) }
+        func copies(_ prefix: String, _ base: URL) -> [URL] { Backup.snapshots(prefix: prefix, in: base.appendingPathComponent("Copias")) }
+
+        // Conflicto: la versión de tu cuenta que se sustituye se guarda en Copias.
+        let conflictDir = dir.appendingPathComponent("conflicto")
+        let fake = FakeSyncTransport()
+        let s = syncedStore(fake, directory: conflictDir)
+        s.data.userName = "Cambio sin subir"
+        var other = AppData()
+        other.userName = "Otro dispositivo"
+        fake.setRemote(other, stamp: "s1")
+        let replaced = fake.remote?.payload
+        await s.syncNow()
+        let saved = copies(Backup.replacedAccountPrefix, conflictDir)
+        r.expect(saved.count == 1 && saved.first.flatMap { try? Data(contentsOf: $0) } == replaced,
+                 "Si se sustituye la versión de tu cuenta, antes se guarda en Copias", "\(saved.map(\.lastPathComponent))")
+        // Otro conflicto: la primera copia no se pisa.
+        s.data.userName = "Otro cambio"
+        other.userName = "Otro más"
+        fake.setRemote(other, stamp: "s2")
+        await s.syncNow()
+        r.equal(copies(Backup.replacedAccountPrefix, conflictDir).count, 2, "Cada copia de tu cuenta sustituida tiene nombre propio y no pisa la anterior")
+
+        // Al bajar, lo de aquí se guarda antes, también con nombre propio.
+        let downDir = dir.appendingPathComponent("bajada")
+        let down = FakeSyncTransport()
+        let d = syncedStore(down, directory: downDir)
+        for (i, stamp) in ["s1", "s2"].enumerated() {
+            var remote = AppData()
+            remote.userName = "Remoto \(i)"
+            down.setRemote(remote, stamp: stamp)
+            await d.syncNow()
+        }
+        r.equal(copies(Backup.beforeSyncPrefix, downDir).count, 2, "Cada bajada guarda antes lo de aquí sin pisar la copia anterior")
+
+        // I3 · Restaurar una copia en la hoja de recuperación: antes de subirla se guarda tu cuenta.
+        let restoreDir = dir.appendingPathComponent("restaurar")
+        let rf = FakeSyncTransport()
+        let rs = syncedStore(rf, name: "En tu cuenta", directory: restoreDir)
+        let accountBefore = rf.remote?.payload
+        rs.dataProblem = .unreadable(setAside: restoreDir)
+        var backup = AppData()
+        backup.userName = "Copia de ayer"
+        rs.resolveDataProblem(restoring: backup, backupDate: Date())
+        await rs.syncNow()
+        let kept = copies(Backup.replacedAccountPrefix, restoreDir)
+        r.expect(rf.uploads.count == 1 && kept.count == 1 && kept.first.flatMap { try? Data(contentsOf: $0) } == accountBefore,
+                 "Al restaurar una copia, la versión de tu cuenta se guarda en Copias antes de subirla",
+                 "subidas \(rf.uploads.count), copias \(kept.count)")
+
+        // Se conservan las 10 más recientes de cada tipo y la rotación diaria no las borra.
+        let many = dir.appendingPathComponent("muchas")
+        for i in 0..<12 {
+            try? Backup.writeSnapshot(Data("{\"n\":\(i)}".utf8), prefix: Backup.replacedAccountPrefix, in: many,
+                                      now: today.addingTimeInterval(Double(i)))
+        }
+        for back in 0..<3 {
+            try? Backup.write(Data("{}".utf8), to: many, keep: 1, includeLatest: false, now: today.adding(days: -back))
+        }
+        let left = Backup.snapshots(prefix: Backup.replacedAccountPrefix, in: many)
+        r.expect(left.count == Backup.keepSnapshots && left.first.flatMap { try? Data(contentsOf: $0) } == Data("{\"n\":11}".utf8),
+                 "Se conservan las 10 copias más recientes de cada tipo, también tras la rotación diaria", "\(left.count)")
     }
 
     /// A2 · Las lecturas piden solo tu fila y rechazan cualquier fila de otro usuario.

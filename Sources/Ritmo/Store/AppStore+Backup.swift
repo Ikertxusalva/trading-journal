@@ -77,6 +77,47 @@ enum Backup {
         }
     }
 
+    /// Copias que se guardan antes de sustituir datos (al sincronizar). Cada una con
+    /// nombre propio con fecha y hora, nunca se pisan entre sí; se conservan las
+    /// `keepSnapshots` más recientes de cada tipo. La rotación de copias diarias no
+    /// las toca (no empiezan por `datedPrefix`).
+    static let beforeSyncPrefix = "LifeOS-antes-de-sincronizar-"
+    static let replacedAccountPrefix = "LifeOS-cuenta-sustituida-"
+    static let keepSnapshots = 10
+
+    @discardableResult
+    static func writeSnapshot(_ raw: Data, prefix: String, in dir: URL, keep: Int = keepSnapshots,
+                              now: Date = Date()) throws -> URL {
+        let fm = FileManager.default
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "HHmmss"
+        let stamp = "\(DayKey.of(now))-\(f.string(from: now))"
+        var url = dir.appendingPathComponent("\(prefix)\(stamp).json")
+        var n = 2
+        while fm.fileExists(atPath: url.path) {
+            url = dir.appendingPathComponent("\(prefix)\(stamp)-\(n).json")
+            n += 1
+        }
+        try raw.write(to: url, options: .atomic)
+        for old in snapshots(prefix: prefix, in: dir).dropFirst(max(keep, 1)) {
+            try? fm.removeItem(at: old)
+        }
+        return url
+    }
+
+    /// Copias de un tipo, de la más nueva a la más antigua.
+    static func snapshots(prefix: String, in dir: URL) -> [URL] {
+        let fm = FileManager.default
+        let files = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        func date(_ url: URL) -> Date {
+            (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+        }
+        return files.filter { $0.lastPathComponent.hasPrefix(prefix) && $0.pathExtension == "json" }
+            .sorted { (date($0), $0.lastPathComponent) > (date($1), $1.lastPathComponent) }
+    }
+
     static func coordinatedWrite(_ raw: Data, to url: URL) throws {
         var coordError: NSError?
         var writeError: Error?
@@ -174,6 +215,7 @@ extension AppStore {
             try? FileManager.default.createDirectory(at: local, withIntermediateDirectories: true)
             try? raw.write(to: local.appendingPathComponent(Backup.beforeRestoreName), options: .atomic)
         }
+        keepAccountCopyOnNextUpload = true
         undoable("Copia restaurada", icon: "clock.arrow.circlepath") {
             var d = restored
             d.onboarded = true

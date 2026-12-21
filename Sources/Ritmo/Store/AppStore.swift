@@ -275,6 +275,8 @@ final class AppStore: ObservableObject {
     var syncEnvironment: SyncEnvironment?
     /// Se pidió sincronizar (o cambiaron los datos) durante una sincronización: se repite al terminar.
     var syncAgain = false
+    /// Antes de la próxima subida, guardar en Copias la versión de tu cuenta (tras restaurar una copia).
+    var keepAccountCopyOnNextUpload = false
 
     /// Problema al abrir tus datos. Mientras no se resuelva no se siembran datos de
     /// ejemplo, no se escriben copias y no se sincroniza (ver AppStore+DataSafety).

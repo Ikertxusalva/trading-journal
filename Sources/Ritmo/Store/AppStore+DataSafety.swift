@@ -204,6 +204,8 @@ extension AppStore {
         saveNow()
         rescheduleAllNotifications()
         dataIncident?.resolution = .restored(backupDate: backupDate)
+        // La copia se subirá encima de tu cuenta: antes se guarda lo que había en ella.
+        keepAccountCopyOnNextUpload = true
         show(DataTexts.recoveryRestored(backupDate), icon: "clock.arrow.circlepath")
         Task { await syncNow() }
     }
