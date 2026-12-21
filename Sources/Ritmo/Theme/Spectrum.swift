@@ -72,6 +72,7 @@ struct SegmentedRing: View {
 struct SpectrumBar: View {
     var progress: Double
     var height: CGFloat = 8
+    var label: String = "Progreso"
 
     var body: some View {
         let p = min(1, max(0, progress))
@@ -86,6 +87,7 @@ struct SpectrumBar: View {
         .frame(height: height)
         .animation(.spring(response: 0.5, dampingFraction: 0.8), value: p)
         .accessibilityElement()
+        .accessibilityLabel(label)
         .accessibilityValue("\(Int(p * 100)) por ciento")
     }
 }
