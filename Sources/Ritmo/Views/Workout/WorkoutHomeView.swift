@@ -32,8 +32,8 @@ struct WorkoutHomeView: View {
                                 onFreeWorkout: { begin(.template(nil)) },
                                 onNewRoutine: { creatingTemplate = true },
                                 onPlans: { showPlans = true })
-                    if !store.lastWorkoutRecords.isEmpty {
-                        NewRecordsCard(records: store.lastWorkoutRecords,
+                    if !store.visibleWorkoutRecords.isEmpty {
+                        NewRecordsCard(records: store.visibleWorkoutRecords,
                                        onOpen: { id in openExercise = store.exercise(id) },
                                        onClose: { withAnimation { store.lastWorkoutRecords = [] } })
                     }
@@ -256,12 +256,11 @@ struct WorkoutHomeView: View {
                         Label("Marcas personales", systemImage: "trophy.fill")
                             .font(.headline)
                             .foregroundStyle(Theme.reminder)
-                        let recent = store.recentRecordExerciseIDs()
                         ForEach(prs.prefix(6)) { pr in
                             Button { openExercise = pr.exercise } label: {
                                 HStack {
                                     Text(pr.exercise.name).font(.subheadline)
-                                    if recent.contains(pr.exercise.id) {
+                                    if store.isRecentRecord(pr) {
                                         Text("NUEVO")
                                             .font(.caption2.weight(.bold))
                                             .foregroundStyle(Theme.onInverse)

@@ -140,6 +140,8 @@ final class AppStore: ObservableObject {
     var workoutRestEnd: Date?
     /// Récords del último entreno terminado (para mostrarlos al cerrarlo).
     @Published var lastWorkoutRecords: [RecordHit] = []
+    /// Entreno del que salen esos récords: si se borra (o se reemplazan los datos), dejan de mostrarse.
+    var lastWorkoutRecordsSession: UUID?
 
     @Published var toast: Toast?
     /// Pestaña que debe abrirse (la piden Siri y los Atajos).
@@ -707,6 +709,7 @@ final class AppStore: ObservableObject {
             data.sessions.append(s)
             if s.savedToHealth == false { Task { await syncWorkoutsToHealth() } }
             lastWorkoutRecords = records
+            lastWorkoutRecordsSession = s.id
             let extra = records.isEmpty ? "" : (records.count == 1 ? " · 1 récord nuevo" : " · \(records.count) récords nuevos")
             show("Entreno guardado · \(s.completedSets) series · \(Int(s.volume)) kg" + extra, icon: "trophy.fill")
         }

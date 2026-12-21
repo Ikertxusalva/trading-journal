@@ -994,10 +994,31 @@ enum Diagnostics {
         r.equal(s.recentRecordExerciseIDs(), [id], "Los récords de esta semana se marcan como nuevos")
 
         s.data.weightIncrement = 2.5
-        s.data.templates = [WorkoutTemplate(name: "T", exercises: [PlannedExercise(exerciseID: id, sets: 1, reps: 10, weight: 55)])]
+        let plan10 = WorkoutTemplate(name: "T", exercises: [PlannedExercise(exerciseID: id, sets: 1, reps: 10, weight: 55)])
+        let plan12 = WorkoutTemplate(name: "U", exercises: [PlannedExercise(exerciseID: id, sets: 1, reps: 12, weight: 55)])
+        s.data.templates = [plan12, plan10]
+        for i in s.data.sessions.indices { s.data.sessions[i].templateID = plan10.id }
         r.equal(s.nextWeightAdvice(for: id)?.weight, 57.5, "Si cumpliste las reps, la próxima vez propone subir")
-        s.data.templates[0].exercises[0].reps = 12
+        r.expect(s.nextWeightAdvice(for: id)?.reason.contains("10 reps") == true,
+                 "Las reps objetivo salen de la rutina de esa sesión, no de otra")
+        for i in s.data.sessions.indices { s.data.sessions[i].templateID = plan12.id }
         r.equal(s.nextWeightAdvice(for: id)?.weight, 55, "Si no llegaste a las reps, propone mantener el peso")
+        s.data.sessions.append(session(0, [(20, 15)], warmup: true))
+        r.equal(s.nextWeightAdvice(for: id)?.weight, 55, "Un entreno solo de calentamiento no cambia el peso propuesto")
+
+        let pr = s.personalRecords().first { $0.exercise.id == id }!
+        r.expect(s.isRecentRecord(pr), "La marca batida esta semana sale como NUEVA")
+        let old = fresh()
+        old.data.sessions = [session(30, [(100, 10)]), session(20, [(90, 8)]), session(2, [(105, 1)])]
+        let oldPR = old.personalRecords().first { $0.exercise.id == id }!
+        r.expect(oldPR.weight == 100 && !old.isRecentRecord(oldPR),
+                 "Si esta semana solo subiste de peso, la marca de 1RM antigua no sale como NUEVA")
+
+        s.lastWorkoutRecords = s.recordHits(in: moreReps)
+        s.lastWorkoutRecordsSession = moreReps.id
+        r.expect(!s.visibleWorkoutRecords.isEmpty, "Al terminar se ven los récords del entreno")
+        s.data.sessions.removeAll { $0.id == moreReps.id }
+        r.expect(s.visibleWorkoutRecords.isEmpty, "Si borras ese entreno, sus récords dejan de verse")
     }
 
     // MARK: En directo

@@ -29,8 +29,11 @@ struct ActiveWorkoutView: View {
         .sheet(isPresented: $showPicker) {
             ExercisePicker { ex in
                 let prev = store.lastLog(for: ex.id)?.sets.last
-                let set = SetLog(reps: prev?.reps ?? 10, weight: prev?.weight ?? 0, seconds: prev?.seconds ?? 40)
-                store.activeSession?.exercises.append(ExerciseLog(exerciseID: ex.id, sets: [set, set, set]))
+                // Cada serie con su propio id (los récords comparan series por id).
+                let sets = (0..<3).map { _ in
+                    SetLog(reps: prev?.reps ?? 10, weight: prev?.weight ?? 0, seconds: prev?.seconds ?? 40)
+                }
+                store.activeSession?.exercises.append(ExerciseLog(exerciseID: ex.id, sets: sets))
             }
         }
         .confirmationDialog("¿Terminar entreno?", isPresented: $confirmFinish, titleVisibility: .visible) {

@@ -103,18 +103,37 @@ extension AppStore {
         }
     }
 
-    /// Peso propuesto para la próxima vez y por qué. Usa las reps objetivo de tu plantilla
-    /// (o las de la última vez) y la regla de progresión de `overloadSuggestion`.
+    /// Récords del último entreno, solo si ese entreno sigue guardado.
+    var visibleWorkoutRecords: [RecordHit] {
+        guard let id = lastWorkoutRecordsSession, data.sessions.contains(where: { $0.id == id }) else { return [] }
+        return lastWorkoutRecords
+    }
+
+    /// Peso propuesto para la próxima vez y por qué. Se basa en la última sesión con series
+    /// de trabajo del ejercicio y en las reps objetivo de la rutina de esa sesión
+    /// (o, si no hay, en las reps que hiciste).
     func nextWeightAdvice(for exerciseID: String) -> (weight: Double, reason: String)? {
-        guard let last = lastLog(for: exerciseID) else { return nil }
-        let work = last.sets.filter { $0.done && !$0.isWarmup && $0.weight > 0 }
-        guard let top = work.map(\.weight).max() else { return nil }
-        let target = data.templates.flatMap(\.exercises).first { $0.exerciseID == exerciseID }?.reps
-            ?? work.map(\.reps).min() ?? 0
-        if let up = overloadSuggestion(for: exerciseID, targetReps: target) {
-            return (up, "Completaste todas las series a \(target) reps: sube \(data.weightIncrement.clean) kg.")
+        for s in data.sessions.sorted(by: { $0.start > $1.start }) {
+            let work = s.exercises.filter { $0.exerciseID == exerciseID }.flatMap(\.sets).filter(Self.counts)
+            guard let top = work.map(\.weight).max() else { continue }
+            let planned = s.templateID.flatMap { id in data.templates.first { $0.id == id } }?
+                .exercises.first { $0.exerciseID == exerciseID }?.reps
+            let target = planned ?? work.map(\.reps).min() ?? 0
+            if work.allSatisfy({ $0.reps >= target }) {
+                return (top + data.weightIncrement,
+                        "Completaste todas las series a \(target) reps: sube \(data.weightIncrement.clean) kg.")
+            }
+            return (top, "Mantén \(top.clean) kg hasta completar todas las series a \(target) reps.")
         }
-        return (top, "Mantén \(top.clean) kg hasta completar todas las series a \(target) reps.")
+        return nil
+    }
+
+    /// ¿El 1RM que se muestra como marca personal se batió en los últimos `days` días?
+    func isRecentRecord(_ pr: PersonalRecord, days: Int = 7, now: Date = Date()) -> Bool {
+        pr.date >= now.adding(days: -days)
+            && data.sessions.contains { s in
+                s.start == pr.date && recordHits(in: s).contains { $0.exerciseID == pr.exercise.id }
+            }
     }
 
     /// Récords batidos en los últimos `days` días (para destacarlos).
