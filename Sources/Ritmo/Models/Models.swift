@@ -235,6 +235,11 @@ struct Exercise: Identifiable, Codable, Hashable {
     var instructions: [String] = []
     var mode: TrackingMode = .reps
     var isCustom = false
+    /// Ejercicio personal eliminado que sigue en el historial: no sale en las listas,
+    /// pero los entrenos pasados conservan su nombre.
+    var archived: Bool? = nil
+
+    var isArchived: Bool { archived == true }
 }
 
 /// Ejercicio dentro de una plantilla (rutina de entrenamiento).
