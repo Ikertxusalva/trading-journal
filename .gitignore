@@ -10,4 +10,5 @@ DerivedData/
 /xtool
 Runner/*.xcodeproj
 Runner/Generated-Info.plist
+Runner/Generated-Widgets-Info.plist
 build/
