@@ -157,6 +157,8 @@ final class AppStore: ObservableObject {
     var syncTask: Task<Void, Never>?
     /// true mientras se aplican datos bajados de la nube (no cuentan como cambios).
     var applyingRemote = false
+    /// Con qué se sincroniza: Supabase en la app; nada en memoria (el diagnóstico pone una red simulada).
+    var syncEnvironment: SyncEnvironment?
 
     /// Estado de la sincronización con el Calendario y Recordatorios del iPhone.
     @Published var deviceSyncState = DeviceSyncState()
@@ -189,6 +191,7 @@ final class AppStore: ObservableObject {
             data.onboarded = true
             return
         }
+        syncEnvironment = .live()
         let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let fileURL = dir.appendingPathComponent("ritmo.json")
         let activeURL = dir.appendingPathComponent("ritmo-active-workout.json")

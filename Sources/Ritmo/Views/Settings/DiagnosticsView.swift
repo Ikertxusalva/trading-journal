@@ -157,7 +157,7 @@ struct DiagnosticsView: View {
         running = true
         await Task.yield()
         let start = Date()
-        logic = Diagnostics.runLogic()
+        logic = await Diagnostics.runLogic()
         elapsed = Date().timeIntervalSince(start)
         system = await Diagnostics.systemStatus(store: store)
         running = false

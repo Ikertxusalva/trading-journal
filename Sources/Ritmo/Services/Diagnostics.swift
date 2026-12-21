@@ -50,10 +50,11 @@ final class DiagnosticRecorder {
 @MainActor
 enum Diagnostics {
     static let logicSections = ["Calendario", "Recordatorios", "Añadir rápido", "Hábitos", "Rutinas",
-                                "Retos", "Entreno", "Ejercicios propios", "Salud", "DetoxM", "Widgets", "Semana", "Datos"]
+                                "Retos", "Entreno", "Ejercicios propios", "Salud", "DetoxM", "Widgets", "Semana", "Datos", "Sincronización"]
 
     /// Ejecuta todas las pruebas de lógica. Es rápido (milisegundos) y no tiene efectos.
-    static func runLogic() -> [DiagnosticCheck] {
+    /// Es asíncrono porque las pruebas de sincronización recorren `syncNow` con una red simulada.
+    static func runLogic() async -> [DiagnosticCheck] {
         let wasMuted = NotificationService.isMuted
         NotificationService.isMuted = true
         defer { NotificationService.isMuted = wasMuted }
@@ -69,6 +70,13 @@ enum Diagnostics {
         for (name, suite) in suites {
             r.section = name
             suite(r)
+        }
+        let asyncSuites: [(String, (DiagnosticRecorder) async -> Void)] = [
+            ("Sincronización", syncChecks),
+        ]
+        for (name, suite) in asyncSuites {
+            r.section = name
+            await suite(r)
         }
         return r.checks
     }
@@ -1363,4 +1371,144 @@ enum Diagnostics {
         r.expect(s.data.events.isEmpty && s.data.sessions.isEmpty && s.data.appearance == .dark && s.activeSession == nil,
                  "«Borrar todos los datos» vacía todo pero respeta el tema")
     }
+
+    // MARK: Sincronización (red simulada)
+
+    static let syncUser = "11111111-aaaa-4bbb-8ccc-000000000001"
+    static let otherUser = "22222222-aaaa-4bbb-8ccc-000000000002"
+
+    /// Almacén en memoria que sincroniza con `transport` como si hubiera sesión.
+    static func syncStore(_ transport: SyncTransport, user: String = syncUser) -> AppStore {
+        let s = fresh()
+        let account = AuthService.Account(userID: user, email: nil, provider: "email", accessToken: "token",
+                                          refreshToken: "refresh", expiresAt: .distantFuture)
+        s.syncEnvironment = SyncEnvironment(transport: transport, ledger: .inMemory(), isSignedIn: { true },
+                                            account: { account }, device: "Diagnóstico", autoSync: false)
+        return s
+    }
+
+    /// Fila de `user_data` tal como la devuelve Supabase.
+    static func row(user: String, _ data: AppData, stamp: String) -> [String: Any] {
+        let object = SyncService.payload(data).flatMap { try? JSONSerialization.jsonObject(with: $0) } ?? [:]
+        return ["user_id": user, "data": object, "updated_at": stamp]
+    }
+
+    private static func syncChecks(_ r: DiagnosticRecorder) async {
+        await ownRowChecks(r)
+    }
+
+    /// A2 · Las lecturas piden solo tu fila y rechazan cualquier fila de otro usuario.
+    private static func ownRowChecks(_ r: DiagnosticRecorder) async {
+        let path = SyncService.readPath(select: "user_id,data,updated_at", userID: syncUser)
+        r.expect(path.contains("user_id=eq.\(syncUser)"), "Las lecturas piden solo la fila del usuario con sesión", path)
+        let own: [[String: Any]] = [["user_id": syncUser, "updated_at": "a"]]
+        r.expect((try? SyncService.ownRow(in: own, userID: syncUser))?["updated_at"] as? String == "a",
+                 "La fila propia se acepta")
+        var rejected = false
+        do { _ = try SyncService.ownRow(in: own + [["user_id": otherUser]], userID: syncUser) } catch { rejected = true }
+        r.expect(rejected, "Si llega una fila de otro usuario se rechaza la respuesta entera")
+
+        // Red simulada: el servidor ignora el filtro y devuelve la fila de otro usuario.
+        var foreign = AppData()
+        foreign.userName = "Otra persona"
+        foreign.habits = [Habit(name: "Ajeno")]
+        let net = DiagnosticNetwork { req in
+            if req.httpMethod == "POST" { return (500, Data()) }
+            return (200, (try? JSONSerialization.data(withJSONObject: [row(user: otherUser, foreign, stamp: "2026-12-21T10:00:00+00:00")])) ?? Data())
+        }
+        let s = syncStore(SupabaseSyncTransport(session: net.session))
+        s.data.userName = "Yo"
+        s.data.habits = [Habit(name: "Mío")]
+        await s.syncNow()
+        let get = net.requests.first { $0.httpMethod != "POST" }
+        r.expect(get?.url?.absoluteString.contains("user_id=eq.\(syncUser)") == true,
+                 "La petición a la red lleva el filtro por usuario", get?.url?.absoluteString ?? "sin petición")
+        r.expect(s.data.userName == "Yo" && s.data.habits.map(\.name) == ["Mío"],
+                 "Una fila de otro usuario no toca los datos locales", s.data.userName)
+        r.equal(net.requests.filter { $0.httpMethod == "POST" }.count, 0, "Con una fila ajena no se sube nada")
+        r.equal(s.syncState.error, DataTexts.syncForeignRow, "Se avisa de que la respuesta no era tuya")
+        r.expect(s.syncEnvironment?.ledger.stamp == nil, "La marca de otro usuario no se guarda")
+
+        // Control: con la fila propia, la misma red sí trae los datos.
+        var mine = AppData()
+        mine.userName = "Desde tu cuenta"
+        mine.habits = [Habit(name: "Leer")]
+        let okNet = DiagnosticNetwork { _ in
+            (200, (try? JSONSerialization.data(withJSONObject: [row(user: syncUser, mine, stamp: "2026-12-21T11:00:00+00:00")])) ?? Data())
+        }
+        let ok = syncStore(SupabaseSyncTransport(session: okNet.session))
+        await ok.syncNow()
+        r.equal(ok.data.userName, "Desde tu cuenta", "Con la fila propia los datos de tu cuenta sí llegan")
+
+        // La consulta barata de la marca también filtra y rechaza filas ajenas.
+        let stampNet = DiagnosticNetwork { _ in
+            (200, (try? JSONSerialization.data(withJSONObject: [["user_id": otherUser, "updated_at": "x"]])) ?? Data())
+        }
+        var stampRejected = false
+        do { _ = try await SyncService.fetchStamp(userID: syncUser, token: "t", session: stampNet.session) } catch { stampRejected = true }
+        r.expect(stampRejected && stampNet.requests.first?.url?.absoluteString.contains("user_id=eq.\(syncUser)") == true,
+                 "La consulta de la marca también filtra y rechaza filas ajenas")
+    }
+}
+
+// MARK: - Red simulada
+
+/// Responde a las peticiones de un URLSession sin salir a internet. Cada instancia
+/// tiene su propia sesión y apunta las peticiones que recibe.
+final class DiagnosticNetwork: @unchecked Sendable {
+    typealias Handler = (URLRequest) -> (Int, Data)
+
+    private let lock = NSLock()
+    private var recorded: [URLRequest] = []
+    private let handler: Handler
+    let id = UUID().uuidString
+    private(set) lazy var session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [DiagnosticURLProtocol.self]
+        config.httpAdditionalHeaders = [DiagnosticURLProtocol.header: id]
+        return URLSession(configuration: config)
+    }()
+
+    init(_ handler: @escaping Handler) {
+        self.handler = handler
+        DiagnosticURLProtocol.register(self)
+    }
+
+    deinit { DiagnosticURLProtocol.unregister(id) }
+
+    var requests: [URLRequest] { lock.lock(); defer { lock.unlock() }; return recorded }
+
+    fileprivate func respond(_ request: URLRequest) -> (Int, Data) {
+        lock.lock(); recorded.append(request); lock.unlock()
+        return handler(request)
+    }
+}
+
+final class DiagnosticURLProtocol: URLProtocol {
+    static let header = "X-LifeOS-Diagnostico"
+    private static let lock = NSLock()
+    private static var networks: [String: Weak] = [:]
+    private struct Weak { weak var value: DiagnosticNetwork? }
+
+    static func register(_ net: DiagnosticNetwork) { lock.lock(); networks[net.id] = Weak(value: net); lock.unlock() }
+    static func unregister(_ id: String) { lock.lock(); networks[id] = nil; lock.unlock() }
+    private static func network(for request: URLRequest) -> DiagnosticNetwork? {
+        guard let id = request.value(forHTTPHeaderField: header) else { return nil }
+        lock.lock(); defer { lock.unlock() }
+        return networks[id]?.value
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let (status, body) = Self.network(for: request)?.respond(request) ?? (599, Data())
+        let response = HTTPURLResponse(url: request.url ?? URL(string: "about:blank")!, statusCode: status,
+                                       httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }

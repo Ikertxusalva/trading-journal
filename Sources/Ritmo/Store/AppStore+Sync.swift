@@ -14,6 +14,88 @@ struct SyncState: Equatable {
     var error: String?
 }
 
+/// Lo que este dispositivo recuerda de la sincronización. En la app vive en
+/// UserDefaults (mismas claves que antes, para no perder el estado al actualizar);
+/// en el diagnóstico, en memoria.
+final class SyncLedger {
+    private let defaults: UserDefaults?
+    private var memory: [String: Any] = [:]
+
+    init(defaults: UserDefaults?) { self.defaults = defaults }
+    static func inMemory() -> SyncLedger { SyncLedger(defaults: nil) }
+
+    private func get(_ key: String) -> Any? { defaults.map { $0.object(forKey: key) } ?? memory[key] }
+    private func put(_ value: Any?, _ key: String) {
+        if let defaults {
+            if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+        } else {
+            memory[key] = value
+        }
+    }
+
+    var enabled: Bool {
+        get { get(AppStore.SyncKey.enabled) as? Bool ?? true }
+        set { put(newValue, AppStore.SyncKey.enabled) }
+    }
+    /// Última versión de la cuenta que conoce este dispositivo.
+    var stamp: String? {
+        get { get(AppStore.SyncKey.stamp) as? String }
+        set { put(newValue, AppStore.SyncKey.stamp) }
+    }
+    /// Huella de lo último que se subió o se bajó.
+    var digest: String? {
+        get { get(AppStore.SyncKey.digest) as? String }
+        set { put(newValue, AppStore.SyncKey.digest) }
+    }
+    var dirty: Bool {
+        get { get(AppStore.SyncKey.dirty) as? Bool ?? false }
+        set { put(newValue, AppStore.SyncKey.dirty) }
+    }
+    var localModified: Date? {
+        get { (get(AppStore.SyncKey.localModified) as? Double).map { Date(timeIntervalSince1970: $0) } }
+        set { put(newValue?.timeIntervalSince1970, AppStore.SyncKey.localModified) }
+    }
+    var user: String? {
+        get { get(AppStore.SyncKey.user) as? String }
+        set { put(newValue, AppStore.SyncKey.user) }
+    }
+    var lastSync: Date? {
+        get { (get(AppStore.SyncKey.lastSync) as? Double).map { Date(timeIntervalSince1970: $0) } }
+        set { put(newValue?.timeIntervalSince1970, AppStore.SyncKey.lastSync) }
+    }
+
+    /// Olvida la cuenta (cerrar sesión, cambiar de cuenta…).
+    func forgetAccount() {
+        stamp = nil; digest = nil; user = nil; lastSync = nil
+    }
+}
+
+/// Con qué sincroniza el almacén. `nil` en memoria salvo que el diagnóstico ponga uno.
+@MainActor
+struct SyncEnvironment {
+    var transport: SyncTransport
+    var ledger: SyncLedger
+    var isSignedIn: @MainActor () -> Bool
+    /// Cuenta con el token al día (renueva si hace falta).
+    var account: @MainActor () async -> AuthService.Account?
+    var device: String
+    /// Subir solo a los pocos segundos de cada cambio (en el diagnóstico, no).
+    var autoSync: Bool
+
+    static func live() -> SyncEnvironment {
+        SyncEnvironment(
+            transport: SupabaseSyncTransport(),
+            ledger: SyncLedger(defaults: .standard),
+            isSignedIn: { AuthService.shared.isSignedIn },
+            account: {
+                await AuthService.shared.refreshIfNeeded()
+                return AuthService.shared.account
+            },
+            device: UIDevice.current.name,
+            autoSync: true)
+    }
+}
+
 extension AppStore {
     enum SyncKey {
         static let enabled = "sync.enabled"
@@ -27,30 +109,32 @@ extension AppStore {
 
     static let syncBackupName = "LifeOS-antes-de-sincronizar.json"
 
-    private var defaults: UserDefaults { .standard }
-
     var syncEnabled: Bool {
-        get { defaults.object(forKey: SyncKey.enabled) as? Bool ?? true }
+        get { syncEnvironment?.ledger.enabled ?? false }
         set {
-            defaults.set(newValue, forKey: SyncKey.enabled)
+            syncEnvironment?.ledger.enabled = newValue
             objectWillChange.send()
             if newValue { Task { await syncNow() } }
         }
     }
 
-    /// Solo con tus datos reales, con sesión iniciada y la sincronización activada.
-    var canSync: Bool { storage == .documents && syncEnabled && AuthService.shared.isSignedIn }
+    /// Solo con tus datos reales (o el entorno del diagnóstico), con sesión iniciada
+    /// y la sincronización activada.
+    var canSync: Bool {
+        guard let env = syncEnvironment else { return false }
+        return env.ledger.enabled && env.isSignedIn()
+    }
 
     var lastSyncDate: Date? {
-        syncState.lastSync ?? (defaults.object(forKey: SyncKey.lastSync) as? Double).map { Date(timeIntervalSince1970: $0) }
+        syncState.lastSync ?? syncEnvironment?.ledger.lastSync
     }
 
     /// Llamado en cada cambio de `data`: lo apunta y sube a los pocos segundos.
     func noteLocalChangeForSync() {
-        guard !applyingRemote, storage == .documents else { return }
-        defaults.set(true, forKey: SyncKey.dirty)
-        defaults.set(Date().timeIntervalSince1970, forKey: SyncKey.localModified)
-        guard canSync else { return }
+        guard !applyingRemote, let env = syncEnvironment else { return }
+        env.ledger.dirty = true
+        env.ledger.localModified = Date()
+        guard canSync, env.autoSync else { return }
         syncTask?.cancel()
         syncTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 4_000_000_000)
@@ -59,60 +143,59 @@ extension AppStore {
         }
     }
 
-    /// Al cerrar sesión: este dispositivo olvida la nube (tus datos se quedan aquí).
+    /// Al cerrar sesión: este dispositivo olvida la cuenta (tus datos se quedan aquí).
     func resetSync() {
-        for key in [SyncKey.stamp, SyncKey.digest, SyncKey.user, SyncKey.lastSync] { defaults.removeObject(forKey: key) }
+        syncEnvironment?.ledger.forgetAccount()
         syncState = SyncState()
     }
 
-    /// Compara con la nube y sube o baja lo que toque.
+    /// Compara con la cuenta y sube o baja lo que toque.
     func syncNow() async {
-        guard canSync, !syncState.running else { return }
+        guard let env = syncEnvironment, canSync, !syncState.running else { return }
+        let ledger = env.ledger
         syncState.running = true
         defer { syncState.running = false }
-        let auth = AuthService.shared
-        await auth.refreshIfNeeded()
-        guard let account = auth.account else { return }
+        guard let account = await env.account() else { return }
         do {
-            if defaults.string(forKey: SyncKey.user) != account.userID {
+            if ledger.user != account.userID {
                 // Otra cuenta (o la primera vez): se empieza de cero.
-                for key in [SyncKey.stamp, SyncKey.digest] { defaults.removeObject(forKey: key) }
-                defaults.set(account.userID, forKey: SyncKey.user)
+                ledger.stamp = nil
+                ledger.digest = nil
+                ledger.user = account.userID
             }
             guard let payload = SyncService.payload(data) else { throw SyncService.SyncError.invalidResponse }
             let digest = SyncService.digest(payload)
-            var dirty = defaults.bool(forKey: SyncKey.dirty)
+            var dirty = ledger.dirty
             // Solo cambió algo propio del dispositivo (Salud…): no hay nada que subir.
-            if dirty && digest == defaults.string(forKey: SyncKey.digest) {
+            if dirty && digest == ledger.digest {
                 dirty = false
-                defaults.set(false, forKey: SyncKey.dirty)
+                ledger.dirty = false
             }
-            let remote = try await SyncService.fetch(token: account.accessToken)
+            let remote = try await env.transport.fetch(userID: account.userID, token: account.accessToken)
             let remoteData = remote.flatMap { SyncService.merged(remote: $0.payload, keepingDeviceFieldsOf: data) }
-            let localModified = (defaults.object(forKey: SyncKey.localModified) as? Double).map { Date(timeIntervalSince1970: $0) }
             let decision = SyncService.decide(
-                remoteStamp: remote?.stamp, knownStamp: defaults.string(forKey: SyncKey.stamp), dirty: dirty,
-                localModified: localModified, remoteUpdated: remote?.updatedAt,
+                remoteStamp: remote?.stamp, knownStamp: ledger.stamp, dirty: dirty,
+                localModified: ledger.localModified, remoteUpdated: remote?.updatedAt,
                 localItems: Backup.itemCount(data), remoteItems: remoteData.map(Backup.itemCount) ?? 0)
 
             switch decision {
             case .upload:
-                let stamp = try await SyncService.upload(payload, userID: account.userID,
-                                                         device: UIDevice.current.name, token: account.accessToken)
-                defaults.set(stamp, forKey: SyncKey.stamp)
-                defaults.set(digest, forKey: SyncKey.digest)
-                defaults.set(false, forKey: SyncKey.dirty)
+                let stamp = try await env.transport.upload(payload, userID: account.userID,
+                                                           device: env.device, token: account.accessToken)
+                ledger.stamp = stamp
+                ledger.digest = digest
+                ledger.dirty = false
             case .download:
                 guard let remote, let remoteData else { throw SyncService.SyncError.invalidResponse }
                 applyRemote(remoteData)
-                defaults.set(remote.stamp, forKey: SyncKey.stamp)
-                defaults.set(SyncService.payload(data).map(SyncService.digest), forKey: SyncKey.digest)
-                defaults.set(false, forKey: SyncKey.dirty)
+                ledger.stamp = remote.stamp
+                ledger.digest = SyncService.payload(data).map(SyncService.digest)
+                ledger.dirty = false
             case .nothing:
-                if let remote { defaults.set(remote.stamp, forKey: SyncKey.stamp) }
+                if let remote { ledger.stamp = remote.stamp }
             }
             let now = Date()
-            defaults.set(now.timeIntervalSince1970, forKey: SyncKey.lastSync)
+            ledger.lastSync = now
             syncState.lastSync = now
             syncState.error = nil
         } catch {

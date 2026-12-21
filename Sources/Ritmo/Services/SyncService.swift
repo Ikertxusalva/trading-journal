@@ -5,7 +5,8 @@ import CryptoKit
 //
 // Tus datos de Life OS se guardan como un documento JSON en la tabla
 // `public.user_data` (una fila por usuario; las reglas RLS impiden leer o
-// escribir las de otros). Se sube al cambiar algo y se baja al abrir la app.
+// escribir las de otros y, además, la app pide solo su fila y rechaza cualquier
+// otra). Se sube al cambiar algo y se baja al abrir la app.
 // Gana la versión más reciente; la otra se guarda en Copias por si acaso.
 // Lo propio de cada dispositivo (Salud y Tiempo de uso) no se sube.
 
@@ -20,10 +21,13 @@ enum SyncService {
     enum SyncError: LocalizedError {
         case server(Int, String)
         case invalidResponse
+        /// El servidor devolvió datos que no son del usuario con sesión.
+        case foreignRow
         var errorDescription: String? {
             switch self {
             case .server(let code, let m): "El servidor respondió \(code)\(m.isEmpty ? "" : ": \(m)")"
             case .invalidResponse: "Respuesta inesperada del servidor"
+            case .foreignRow: DataTexts.syncForeignRow
             }
         }
     }
@@ -103,6 +107,7 @@ enum SyncService {
 
     // MARK: Red
 
+    /// Petición a la API REST de Supabase. `path` ya lleva los filtros.
     private static func request(_ path: String, token: String) -> URLRequest {
         var req = URLRequest(url: URL(string: path, relativeTo: AuthService.projectURL)!)
         req.setValue(AuthService.publishableKey, forHTTPHeaderField: "apikey")
@@ -120,21 +125,40 @@ enum SyncService {
         }
     }
 
-    /// Solo la marca de la nube (barato, para saber si hay algo nuevo).
-    static func fetchStamp(token: String) async throws -> String? {
-        let req = request("/rest/v1/user_data?select=updated_at", token: token)
-        let (data, response) = try await URLSession.shared.data(for: req)
-        try check(response, data)
-        let rows = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]]
-        return rows?.first?["updated_at"] as? String
+    /// Ruta de lectura de `user_data` filtrada por el usuario con sesión.
+    /// No se confía solo en RLS: se pide únicamente la fila propia.
+    static func readPath(select: String, userID: String) -> String {
+        let uid = userID.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-"))) ?? userID
+        return "/rest/v1/user_data?select=\(select)&user_id=eq.\(uid)"
     }
 
-    static func fetch(token: String) async throws -> Remote? {
-        let req = request("/rest/v1/user_data?select=data,updated_at", token: token)
-        let (data, response) = try await URLSession.shared.data(for: req)
+    /// De las filas recibidas, la del usuario con sesión. Si llega alguna fila
+    /// de otro usuario (o sin dueño), se rechaza la respuesta entera: algo falla
+    /// en el servidor y no se debe tocar nada con esos datos.
+    static func ownRow(in rows: [[String: Any]], userID: String) throws -> [String: Any]? {
+        for row in rows {
+            guard let owner = row["user_id"] as? String, owner.lowercased() == userID.lowercased() else {
+                throw SyncError.foreignRow
+            }
+        }
+        return rows.first
+    }
+
+    /// Solo la marca de la cuenta (barato, para saber si hay algo nuevo).
+    static func fetchStamp(userID: String, token: String, session: URLSession = .shared) async throws -> String? {
+        let req = request(readPath(select: "user_id,updated_at", userID: userID), token: token)
+        let (data, response) = try await session.data(for: req)
         try check(response, data)
         guard let rows = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { throw SyncError.invalidResponse }
-        guard let row = rows.first else { return nil }
+        return try ownRow(in: rows, userID: userID)?["updated_at"] as? String
+    }
+
+    static func fetch(userID: String, token: String, session: URLSession = .shared) async throws -> Remote? {
+        let req = request(readPath(select: "user_id,data,updated_at", userID: userID), token: token)
+        let (data, response) = try await session.data(for: req)
+        try check(response, data)
+        guard let rows = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { throw SyncError.invalidResponse }
+        guard let row = try ownRow(in: rows, userID: userID) else { return nil }
         guard let object = row["data"], let stamp = row["updated_at"] as? String,
               let payload = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else {
             throw SyncError.invalidResponse
@@ -143,16 +167,17 @@ enum SyncService {
     }
 
     /// Sube los datos (crea o sustituye la fila del usuario). Devuelve la marca nueva.
-    static func upload(_ payload: Data, userID: String, device: String, token: String) async throws -> String {
+    static func upload(_ payload: Data, userID: String, device: String, token: String,
+                       session: URLSession = .shared) async throws -> String {
         var req = request("/rest/v1/user_data?on_conflict=user_id", token: token)
         req.httpMethod = "POST"
         req.setValue("resolution=merge-duplicates,return=representation", forHTTPHeaderField: "Prefer")
         let object = try JSONSerialization.jsonObject(with: payload)
         req.httpBody = try JSONSerialization.data(withJSONObject: [["user_id": userID, "data": object, "device": device]])
-        let (data, response) = try await URLSession.shared.data(for: req)
+        let (data, response) = try await session.data(for: req)
         try check(response, data)
         guard let rows = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]],
-              let stamp = rows.first?["updated_at"] as? String else { throw SyncError.invalidResponse }
+              let stamp = try ownRow(in: rows, userID: userID)?["updated_at"] as? String else { throw SyncError.invalidResponse }
         return stamp
     }
 
@@ -170,5 +195,29 @@ enum SyncService {
             return f.date(from: String(s[..<dot]) + "." + frac + String(s[tz...]))
         }
         return nil
+    }
+}
+
+// MARK: - Transporte
+
+/// Cómo habla la sincronización con el servidor. En la app es Supabase; en el
+/// diagnóstico, una red simulada (así se prueba `syncNow` de principio a fin).
+@MainActor
+protocol SyncTransport: AnyObject {
+    func fetch(userID: String, token: String) async throws -> SyncService.Remote?
+    func upload(_ payload: Data, userID: String, device: String, token: String) async throws -> String
+}
+
+@MainActor
+final class SupabaseSyncTransport: SyncTransport {
+    let session: URLSession
+    init(session: URLSession = .shared) { self.session = session }
+
+    func fetch(userID: String, token: String) async throws -> SyncService.Remote? {
+        try await SyncService.fetch(userID: userID, token: token, session: session)
+    }
+
+    func upload(_ payload: Data, userID: String, device: String, token: String) async throws -> String {
+        try await SyncService.upload(payload, userID: userID, device: device, token: token, session: session)
     }
 }
