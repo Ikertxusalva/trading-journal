@@ -63,7 +63,7 @@ enum Diagnostics {
             ("Calendario", calendar), ("Recordatorios", reminders), ("Añadir rápido", quickAdd),
             ("Hábitos", habits), ("Rutinas", routines), ("Retos", challenges), ("Entreno", workouts),
             ("Ejercicios propios", customExercises),
-            ("Salud", health), ("DetoxM", detox), ("Widgets", widgets), ("Semana", weekly), ("Datos", dataChecks),
+            ("Salud", health), ("DetoxM", detox), ("Widgets", widgets), ("Semana", weekly), ("Datos", dataChecks), ("Cuenta", account),
         ]
         for (name, suite) in suites {
             r.section = name
@@ -869,6 +869,17 @@ enum Diagnostics {
     }
 
     // MARK: Datos
+
+    private static func account(_ r: DiagnosticRecorder) {
+        r.expect(AuthService.isValidEmail("ana@correo.es"), "Un correo normal es válido")
+        r.expect(!AuthService.isValidEmail("ana@correo") && !AuthService.isValidEmail("ana correo.es"), "Un correo incompleto no es válido")
+        r.equal(AuthService.sha256("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "El nonce de Apple se cifra con SHA-256")
+        r.equal(AuthService.randomNonce().count, 32, "El nonce tiene 32 caracteres")
+        r.expect(AuthService.isCallback(URL(string: "ritmo://auth-callback#access_token=x")!), "Se reconoce el enlace del correo")
+        r.expect(!AuthService.isCallback(URL(string: "ritmo://home")!), "Los enlaces de widgets no son de acceso")
+        r.equal(AuthService.message(for: ["error_code": "otp_expired"], status: 403),
+                "El código no es válido o ha caducado. Pide uno nuevo.", "Los errores de Supabase salen en español")
+    }
 
     private static func dataChecks(_ r: DiagnosticRecorder) {
         let s = fresh()
