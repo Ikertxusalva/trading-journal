@@ -7,6 +7,15 @@ struct SettingsView: View {
     @State private var confirmReset = false
     @State private var exportURL: URL?
 
+    /// Explica cuándo llega el aviso para irte a dormir.
+    private var bedtimeCaption: String {
+        guard store.data.bedtimeReminder else { return "Desactivado" }
+        guard let t = store.bedtimeReminderTime() else {
+            return "Se activa cuando Salud tenga 3 noches con tu hora de acostarte"
+        }
+        return String(format: "Cada día a las %d:%02d, 30 min antes de tu hora habitual", t.hour, t.minute)
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -68,6 +77,19 @@ struct SettingsView: View {
                             store.scheduleWeeklyReviewReminder()
                         }))
                         .accessibilityIdentifier("settings.weeklyReminder")
+                    Toggle(isOn: Binding(
+                        get: { store.data.bedtimeReminder },
+                        set: { on in
+                            store.data.bedtimeReminder = on
+                            if on { NotificationService.requestAuthorizationIfNeeded() }
+                            store.scheduleBedtimeReminder()
+                        })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Aviso para irte a dormir")
+                            Text(bedtimeCaption).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityIdentifier("settings.bedtimeReminder")
                     Button("Revisar permisos") { NotificationService.openSettings() }
                     Button("Reprogramar todos los avisos") {
                         store.rescheduleAllNotifications()

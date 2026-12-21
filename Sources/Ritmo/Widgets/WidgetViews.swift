@@ -690,4 +690,213 @@ struct WorkoutWidgetView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
+
+// MARK: - Sueño
+
+struct SleepWidgetView: View {
+    var snapshot: WidgetSnapshot
+    var family: WidgetFamily
+    var isSample = false
+
+    private var s: WidgetSnapshot.Sleep? { snapshot.sleep }
+
+    static let deep = Color(red: 0.33, green: 0.27, blue: 0.78)
+    static let core = RW.dynamic(0x9C7BD9, 0xB79CF0)
+    static let rem = RW.dynamic(0x2E9BD6, 0x5BC0F2)
+    static let awake = RW.dynamic(0xE08A1E, 0xF5A83C)
+    static let tint = RW.dynamic(0x9C7BD9, 0xB79CF0)
+
+    static func scoreColor(_ v: Int) -> Color {
+        v >= 70 ? tint : (v >= 50 ? RW.readinessMid : RW.readinessLow)
+    }
+
+    var body: some View {
+        switch family {
+        case .accessoryCircular: circular
+        case .accessoryRectangular: rectangular
+        case .systemMedium: medium
+        default: small
+        }
+    }
+
+    private var timesText: String {
+        guard let s, let b = s.bedtime, let w = s.wakeTime else { return "" }
+        return "\(RW.time(b))–\(RW.time(w))"
+    }
+
+    private func scoreRing(_ size: CGFloat, line: CGFloat) -> some View {
+        let score = s?.score ?? 0
+        return RWRing(progress: Double(score) / 100, lineWidth: line, color: Self.scoreColor(score))
+            .frame(width: size, height: size)
+            .overlay {
+                VStack(spacing: -2) {
+                    Text(s?.score.map(String.init) ?? "—")
+                        .font(.system(size: size * 0.3, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(RW.text)
+                    Text("sueño")
+                        .font(.system(size: 9))
+                        .foregroundStyle(RW.secondary)
+                }
+            }
+    }
+
+    private var stageBar: some View {
+        GeometryReader { geo in
+            let parts: [(Int, Color)] = [(s?.deep ?? 0, Self.deep), (s?.core ?? 0, Self.core),
+                                         (s?.rem ?? 0, Self.rem), (s?.awake ?? 0, Self.awake)]
+            let total = max(1, parts.reduce(0) { $0 + $1.0 })
+            HStack(spacing: 2) {
+                ForEach(Array(parts.enumerated()), id: \.offset) { _, p in
+                    if p.0 > 0 {
+                        Capsule().fill(p.1)
+                            .frame(width: max(3, (geo.size.width - 6) * CGFloat(p.0) / CGFloat(total)))
+                    }
+                }
+            }
+        }
+        .frame(height: 6)
+    }
+
+    @ViewBuilder
+    private var readinessLine: some View {
+        if let r = s?.readiness {
+            HStack(spacing: 4) {
+                Circle().fill(RW.readinessColor(r)).frame(width: 6, height: 6)
+                Text("Preparación \(r)")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(RW.text)
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    private var empty: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            RWHeader(title: "SUEÑO", isSample: isSample)
+            Spacer(minLength: 2)
+            Image(systemName: "moon.zzz.fill").font(.system(size: 26)).foregroundStyle(Self.tint)
+            Text("Sin datos de sueño")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(RW.text)
+            Text("Duerme con el reloj y conecta Salud en Life OS.")
+                .font(.system(size: 11))
+                .foregroundStyle(RW.secondary)
+                .lineLimit(3)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var small: some View {
+        if let s {
+            VStack(alignment: .leading, spacing: 0) {
+                RWHeader(title: "SUEÑO", trailing: s.label?.uppercased() ?? "", isSample: isSample)
+                Spacer(minLength: 4)
+                HStack(alignment: .center, spacing: 10) {
+                    scoreRing(58, line: 7)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(s.durationText)
+                            .font(.system(size: 17, weight: .semibold, design: .rounded))
+                            .foregroundStyle(RW.text)
+                            .monospacedDigit()
+                            .minimumScaleFactor(0.8)
+                            .lineLimit(1)
+                        Text(timesText)
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(RW.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                }
+                Spacer(minLength: 6)
+                if s.hasStages { stageBar.padding(.bottom, 6) }
+                readinessLine
+            }
+        } else { empty }
+    }
+
+    @ViewBuilder
+    private var medium: some View {
+        if let s {
+            HStack(spacing: 16) {
+                VStack(alignment: .leading, spacing: 0) {
+                    RWHeader(title: "SUEÑO", isSample: isSample)
+                    Spacer(minLength: 4)
+                    scoreRing(72, line: 8)
+                    Spacer(minLength: 4)
+                    Text(s.label ?? "Anoche")
+                        .font(.system(size: 11))
+                        .foregroundStyle(RW.secondary)
+                        .lineLimit(1)
+                }
+                .frame(width: 96, alignment: .leading)
+                VStack(alignment: .leading, spacing: 0) {
+                    RWHeader(title: "ANOCHE", trailing: timesText)
+                    Spacer(minLength: 4)
+                    Text(s.durationText)
+                        .font(.system(size: 24, weight: .semibold, design: .rounded))
+                        .foregroundStyle(RW.text)
+                        .monospacedDigit()
+                    if s.hasStages {
+                        stageBar.padding(.top, 6)
+                        HStack(spacing: 8) {
+                            legend("Prof.", s.deep, Self.deep)
+                            legend("REM", s.rem, Self.rem)
+                            legend("Desp.", s.awake, Self.awake)
+                        }
+                        .padding(.top, 5)
+                    }
+                    Spacer(minLength: 6)
+                    readinessLine
+                    if let l = s.readinessLabel {
+                        Text(l)
+                            .font(.system(size: 11))
+                            .foregroundStyle(RW.secondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
+        } else { empty }
+    }
+
+    private func legend(_ name: String, _ minutes: Int?, _ color: Color) -> some View {
+        HStack(spacing: 3) {
+            Circle().fill(color).frame(width: 5, height: 5)
+            Text("\(name) \(minutes ?? 0)m")
+                .font(.system(size: 10))
+                .foregroundStyle(RW.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+    }
+
+    private var circular: some View {
+        Gauge(value: Double(s?.score ?? 0), in: 0...100) {
+            Image(systemName: "moon.fill")
+        } currentValueLabel: {
+            Text(s?.score.map(String.init) ?? "—").monospacedDigit()
+        }
+        .gaugeStyle(.accessoryCircular)
+        .widgetAccentable()
+    }
+
+    private var rectangular: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(s?.score.map { "Sueño · \($0)" } ?? "Sueño")
+                .font(.system(size: 12, weight: .semibold))
+                .widgetAccentable()
+            Text(s?.durationText ?? "Sin datos")
+                .font(.system(size: 14, weight: .semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+            Text(s?.readiness.map { "Preparación \($0)" } ?? timesText)
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
 #endif

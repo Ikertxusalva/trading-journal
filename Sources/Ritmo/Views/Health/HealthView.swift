@@ -114,12 +114,17 @@ struct HealthBodyView: View {
                 Text(r.map(HealthSnapshot.readinessLabel) ?? "Sin datos suficientes")
                     .font(.system(size: 20, weight: .semibold))
                     .tracking(-0.4)
-                factor("moon", Theme.sleep, today.sleepMinutes > 0 ? "Sueño \(today.sleepMinutes.hoursMinutes)" : "Sueño —")
+                factor("moon", Theme.sleep, today.sleepMinutes > 0
+                       ? "Sueño \(today.sleepMinutes.hoursMinutes)" + (h.sleepScore(on: Date()).map { " · \($0)/100" } ?? "")
+                       : "Sueño —")
                 if let v = today.hrv, let b = hrvBase {
                     factor("waveform.path.ecg", Theme.positive, "VFC \(Int(v)) ms (\(signed(Int((v - b) / b * 100)))%)")
                 }
                 if let v = today.restingHR, let b = rhrBase {
                     factor("heart", Theme.heart, "Reposo \(Int(v)) lpm (\(signed(Int((v - b).rounded()))))")
+                }
+                if let warning = h.nightSignalWarning(on: Date()) {
+                    factor("thermometer.medium", Theme.warning, warning)
                 }
             }
             Spacer(minLength: 0)

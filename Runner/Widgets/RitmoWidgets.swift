@@ -11,6 +11,7 @@ struct RitmoWidgetBundle: WidgetBundle {
         TodayWidget()
         HabitsWidget()
         WorkoutWidget()
+        SleepWidget()
     }
 }
 
@@ -133,5 +134,27 @@ struct WorkoutEntryView: View {
         WorkoutWidgetView(snapshot: entry.snapshot, now: entry.date, family: family, isSample: entry.isSample)
             .containerBackground(RW.background, for: .widget)
             .widgetURL(URL(string: "ritmo://workout"))
+    }
+}
+
+struct SleepWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: WidgetShared.kind.sleep, provider: RitmoProvider()) { entry in
+            SleepEntryView(entry: entry)
+        }
+        .configurationDisplayName("Sueño")
+        .description("Cómo dormiste anoche y tu preparación de hoy.")
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
+    }
+}
+
+struct SleepEntryView: View {
+    @Environment(\.widgetFamily) private var family
+    var entry: RitmoEntry
+
+    var body: some View {
+        SleepWidgetView(snapshot: entry.snapshot, family: family, isSample: entry.isSample)
+            .containerBackground(RW.background, for: .widget)
+            .widgetURL(URL(string: "ritmo://health"))
     }
 }

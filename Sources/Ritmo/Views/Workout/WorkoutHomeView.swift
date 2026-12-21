@@ -61,7 +61,7 @@ struct WorkoutHomeView: View {
                 Button("Entrenar normal") { run(start, lighter: false) }
                 Button("Cancelar", role: .cancel) {}
             } message: { _ in
-                Text("Has dormido o recuperado peor de lo habitual. La versión suave baja un 10 % el peso y quita una serie en los ejercicios que tienen más de dos.")
+                Text(lowReadinessReason + " La versión suave baja un 10 % el peso y quita una serie en los ejercicios que tienen más de dos.")
             }
         }
     }
@@ -75,6 +75,13 @@ struct WorkoutHomeView: View {
 
     private var lowReadinessTitle: String {
         store.lowReadinessToday().map { "Preparación baja hoy: \($0)" } ?? "Preparación baja hoy"
+    }
+
+    private var lowReadinessReason: String {
+        if let w = store.data.health?.nightSignalWarning(on: Date()) {
+            return "\(w) sobre tu media esta noche: puede ser cansancio o el inicio de un resfriado."
+        }
+        return "Has dormido o recuperado peor de lo habitual."
     }
 
     /// Si ya hay un entreno en curso lo abre; si la preparación de hoy es baja

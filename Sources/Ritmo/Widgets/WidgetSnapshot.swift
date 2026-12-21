@@ -56,6 +56,24 @@ struct WidgetSnapshot: Codable, Hashable {
         var readinessLabel: String?
     }
 
+    /// Última noche registrada en Salud (widget «Sueño»).
+    struct Sleep: Codable, Hashable {
+        var score: Int?
+        var label: String?
+        var minutes: Int
+        var bedtime: Date?
+        var wakeTime: Date?
+        var deep: Int?
+        var rem: Int?
+        var core: Int?
+        var awake: Int?
+        var readiness: Int?
+        var readinessLabel: String?
+
+        var hasStages: Bool { (deep ?? 0) + (rem ?? 0) + (core ?? 0) > 0 }
+        var durationText: String { "\(minutes / 60)h \(String(format: "%02d", minutes % 60))m" }
+    }
+
     var generatedAt: Date
     /// Día al que se refiere el resumen ("yyyy-MM-dd").
     var dayKey: String
@@ -73,6 +91,8 @@ struct WidgetSnapshot: Codable, Hashable {
     var agenda: [Item]
     var habits: [HabitItem]
     var workout: Workout
+    /// nil sin datos de sueño (o con versiones anteriores de la app).
+    var sleep: Sleep? = nil
 
     var progress: Double { totalCount == 0 ? 0 : min(1, Double(doneCount) / Double(totalCount)) }
     var remaining: Int { max(0, totalCount - doneCount) }
@@ -156,7 +176,9 @@ struct WidgetSnapshot: Codable, Hashable {
             doneCount: 5, totalCount: 11, habitsDone: 2, habitsTotal: 5, tasksDone: 1, tasksTotal: 3,
             water: 5, waterGoal: 8, agenda: agenda, habits: habits,
             workout: Workout(nextName: "Torso · Fuerza", nextEmoji: "💪", nextDate: at(18, 30), doneToday: false,
-                             weekDone: 2, weekGoal: 4, streakWeeks: 3, readiness: 78, readinessLabel: "Entreno moderado"))
+                             weekDone: 2, weekGoal: 4, streakWeeks: 3, readiness: 78, readinessLabel: "Entreno moderado"),
+            sleep: Sleep(score: 84, label: "Buena", minutes: 452, bedtime: at(23, 12, plusDays: -1), wakeTime: at(7, 4),
+                         deep: 68, rem: 104, core: 262, awake: 18, readiness: 78, readinessLabel: "Entreno moderado"))
     }
 }
 
@@ -173,7 +195,7 @@ struct WidgetPendingAction: Codable, Hashable {
 
 enum WidgetShared {
     static let defaultGroup = "group.com.ritmo.planner"
-    static let kind = (today: "RitmoHoy", habits: "RitmoHabitos", workout: "RitmoEntreno")
+    static let kind = (today: "RitmoHoy", habits: "RitmoHabitos", workout: "RitmoEntreno", sleep: "RitmoSueno")
 
     /// El App Group real. Al instalar con Sideloadly o AltStore el identificador
     /// puede cambiar (se registra con tu Apple ID), así que se lee del perfil de

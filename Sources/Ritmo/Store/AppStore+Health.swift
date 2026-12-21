@@ -98,10 +98,12 @@ extension AppStore {
     func refreshHealth() async {
         guard data.healthLinked, HealthService.isAvailable else { return }
         var snap = await HealthService.fetchSnapshot()
-        // Si iOS no devolvió nada (permiso denegado), mantenemos lo anterior.
+        // Si iOS no devolvió nada (permiso denegado o sin datos), mantenemos lo
+        // anterior, también los datos de ejemplo que hayas elegido ver.
         if snap.days.allSatisfy({ $0.steps == 0 && $0.sleepMinutes == 0 && $0.restingHR == nil }),
-           let old = data.health, old.source != HealthSnapshot.demoSource { snap = old }
+           let old = data.health { snap = old }
         data.health = snap
+        scheduleBedtimeReminder()
         await syncWorkoutsToHealth()
     }
 
@@ -242,5 +244,26 @@ extension AppStore {
             parts.append("Peso \(w > 0 ? "+" : "")\(String(format: "%.1f", w)) kg en el periodo.")
         }
         return parts.joined(separator: " ")
+    }
+}
+
+// MARK: - Aviso para irte a dormir
+
+extension AppStore {
+    /// Minutos de antelación del aviso.
+    static let bedtimeLead = 30
+
+    /// Hora del aviso (30 min antes de tu hora media de acostarte en las
+    /// últimas 7 noches). nil si está desactivado, no hay datos reales de Salud
+    /// o hay menos de 3 noches con hora de acostarse.
+    func bedtimeReminderTime(now: Date = Date()) -> (hour: Int, minute: Int)? {
+        guard data.bedtimeReminder, let h = data.health, h.source != HealthSnapshot.demoSource,
+              let usual = h.usualBedtime(before: now) else { return nil }
+        return HealthSnapshot.clockTime(minutesAfterNoon: usual - Double(Self.bedtimeLead))
+    }
+
+    func scheduleBedtimeReminder(now: Date = Date()) {
+        guard storage == .documents else { return }
+        NotificationService.scheduleBedtime(at: bedtimeReminderTime(now: now))
     }
 }

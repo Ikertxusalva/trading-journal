@@ -177,6 +177,19 @@ struct WeeklyReviewSheet: View {
             WeekMetric(label: "Sueño medio", icon: "moon.fill", tint: Theme.habit,
                        value: r.avgSleep?.hoursMinutes ?? "—",
                        delta: r.sleepDelta.map { delta($0, unit: " min") })
+            if r.avgSleepScore != nil || r.trackedNights > 0 {
+                WeekMetric(label: "Calidad del sueño", icon: "bed.double.fill", tint: Theme.sleep,
+                           value: r.avgSleepScore.map { "\($0)/100" } ?? "—",
+                           delta: r.sleepScoreDelta.map { delta($0, unit: " pts") })
+                WeekMetric(label: "Noches regulares", icon: "clock.fill", tint: Theme.sleep,
+                           value: "\(r.regularNights)/\(r.trackedNights)",
+                           delta: nil)
+            }
+            if r.avgRestingHR != nil {
+                WeekMetric(label: "Pulso en reposo", icon: "heart.fill", tint: Theme.heart,
+                           value: r.avgRestingHR.map { "\($0) lpm" } ?? "—",
+                           delta: r.restingHRDelta.map { delta($0, unit: " lpm", lowerIsBetter: true) })
+            }
             WeekMetric(label: "Móvil al día", icon: "iphone", tint: Theme.reminder,
                        value: r.avgPhone?.usageText ?? "—",
                        delta: r.phoneDelta.map { delta($0 / 60, unit: " min", lowerIsBetter: true) })

@@ -29,6 +29,15 @@ struct WeeklyReview {
     var workoutsDelta: Int
     var avgSleep: Int?
     var sleepDelta: Int?
+    /// Puntuación media de sueño (0–100) y diferencia con la semana anterior.
+    var avgSleepScore: Int? = nil
+    var sleepScoreDelta: Int? = nil
+    /// Noches acostándote a menos de 45 min de tu hora habitual (mediana), de las registradas.
+    var regularNights: Int = 0
+    var trackedNights: Int = 0
+    /// Pulso en reposo medio y diferencia con la semana anterior (lpm).
+    var avgRestingHR: Int? = nil
+    var restingHRDelta: Int? = nil
     /// Uso medio del móvil al día, en segundos (nil sin datos).
     var avgPhone: Int?
     var phoneDelta: Int?
@@ -97,6 +106,21 @@ extension AppStore {
             let xs = ds.map(detoxSummary(on:)).filter(\.hasData).map(\.total)
             return xs.isEmpty ? nil : xs.reduce(0, +) / xs.count
         }
+        func avgInt(_ xs: [Double]) -> Int? { xs.isEmpty ? nil : Int((xs.reduce(0, +) / Double(xs.count)).rounded()) }
+        func sleepScore(_ ds: [Date]) -> Int? {
+            guard let h = data.health else { return nil }
+            return avgInt(ds.compactMap { h.sleepScore(on: $0) }.map(Double.init))
+        }
+        func restingHR(_ ds: [Date]) -> Int? {
+            avgInt(ds.compactMap { d in data.health?.days.first { $0.date.isSameDay(d) }?.restingHR })
+        }
+        let beds = current.compactMap { d in data.health?.days.first { $0.date.isSameDay(d) }?.bedtime }
+            .map(HealthSnapshot.minutesAfterNoon)
+        // Mediana: una noche muy tarde no cambia tu hora habitual.
+        let bedMid = beds.isEmpty ? 0 : beds.sorted()[beds.count / 2]
+        let regular = beds.filter { abs($0 - bedMid) <= 45 }.count
+        let sc = sleepScore(current), scPrev = sleepScore(previous)
+        let hr = restingHR(current), hrPrev = restingHR(previous)
         let sl = sleep(current), slPrev = sleep(previous)
         let ph = phone(current), phPrev = phone(previous)
 
@@ -111,6 +135,9 @@ extension AppStore {
             workoutGoal: data.weeklyWorkoutGoal,
             workoutsDelta: sessions(start) - sessions(prevStart),
             avgSleep: sl, sleepDelta: sl.flatMap { s in slPrev.map { s - $0 } },
+            avgSleepScore: sc, sleepScoreDelta: sc.flatMap { s in scPrev.map { s - $0 } },
+            regularNights: regular, trackedNights: beds.count,
+            avgRestingHR: hr, restingHRDelta: hr.flatMap { h in hrPrev.map { h - $0 } },
             avgPhone: ph, phoneDelta: ph.flatMap { p in phPrev.map { p - $0 } },
             focusMinutes: current.reduce(0) { $0 + day($1).focusMinutes },
             remindersDone: data.reminders.filter { r in r.completedAt.map { $0 >= start && $0 < end } ?? false }.count)
@@ -133,6 +160,16 @@ extension AppStore {
             parts.append("\(r.workouts) de \(r.workoutGoal) entrenos.")
         } else {
             parts.append("Esta semana no has entrenado.")
+        }
+        if r.trackedNights >= 3 {
+            if r.regularNights * 10 >= r.trackedNights * 7 {
+                parts.append("Te acostaste a tu hora \(r.regularNights) de \(r.trackedNights) noches.")
+            } else {
+                parts.append("Solo \(r.regularNights) de \(r.trackedNights) noches a tu hora: un horario fijo mejora el sueño.")
+            }
+        }
+        if let d = r.restingHRDelta, d >= 3 {
+            parts.append("Tu pulso en reposo ha subido \(d) lpm: dale algo más de descanso al cuerpo.")
         }
         if let w = r.weakest {
             parts.append("Para la próxima: dale prioridad a «\(w.habit.name)» (\(w.done)/\(w.due)).")
