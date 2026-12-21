@@ -1,4 +1,5 @@
 import SwiftUI
+import Charts
 
 // MARK: - Biblioteca de ejercicios
 
@@ -207,6 +208,10 @@ struct ExerciseDetailView: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .card()
+                    }
+
+                    if exercise.mode != .time {
+                        ExerciseProgressCard(exerciseID: exercise.id)
                     }
 
                     if !history.isEmpty {
@@ -560,6 +565,74 @@ struct TemplateEditor: View {
                                                            restSeconds: ex.mode == .time ? 45 : 90))
                 }
             }
+        }
+    }
+}
+
+// MARK: - Progresión de un ejercicio
+
+/// 1RM estimado a lo largo del tiempo y peso propuesto para la próxima vez.
+struct ExerciseProgressCard: View {
+    @EnvironmentObject var store: AppStore
+    let exerciseID: String
+
+    var body: some View {
+        let points = store.oneRMHistory(for: exerciseID)
+        let advice = store.nextWeightAdvice(for: exerciseID)
+        if !points.isEmpty || advice != nil {
+            VStack(alignment: .leading, spacing: 12) {
+                if let last = points.last {
+                    HStack(alignment: .firstTextBaseline) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("1RM estimado").font(.caption).foregroundStyle(Theme.textSecondary)
+                            Text("\(Int(last.oneRM.rounded())) kg").font(.title2.weight(.bold))
+                        }
+                        Spacer()
+                        if let best = points.map(\.oneRM).max() {
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text("Mejor").font(.caption).foregroundStyle(Theme.textSecondary)
+                                Label("\(Int(best.rounded())) kg", systemImage: "trophy.fill")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Theme.reminder)
+                            }
+                        }
+                    }
+                    if points.count >= 2, let first = points.first {
+                        let delta = Int((last.oneRM - first.oneRM).rounded())
+                        Text(delta == 0 ? "Igual que en tu primera sesión"
+                             : "\(delta > 0 ? "+" : "")\(delta) kg desde el \(first.date.formatted("dMMM"))")
+                            .font(.caption)
+                            .foregroundStyle(delta > 0 ? Theme.workout : Theme.textSecondary)
+                        let bestValue = points.map(\.oneRM).max() ?? 0
+                        Chart(points) { p in
+                            LineMark(x: .value("Fecha", p.date), y: .value("1RM", p.oneRM))
+                                .interpolationMethod(.catmullRom)
+                                .foregroundStyle(Theme.workout)
+                            PointMark(x: .value("Fecha", p.date), y: .value("1RM", p.oneRM))
+                                .foregroundStyle(p.oneRM >= bestValue - 0.01 ? Theme.reminder : Theme.workout)
+                                .symbolSize(p.oneRM >= bestValue - 0.01 ? 60 : 22)
+                        }
+                        .chartYScale(domain: .automatic(includesZero: false))
+                        .frame(height: 150)
+                        .accessibilityLabel("Evolución del 1RM estimado")
+                    }
+                }
+                if let advice {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "arrow.up.forward.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(Theme.workout)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Próxima vez: \(advice.weight.clean) kg").font(.subheadline.weight(.semibold))
+                            Text(advice.reason).font(.caption).foregroundStyle(Theme.textSecondary)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("exercise.nextWeight")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .card()
         }
     }
 }

@@ -29,8 +29,11 @@ struct ActiveWorkoutView: View {
         .sheet(isPresented: $showPicker) {
             ExercisePicker { ex in
                 let prev = store.lastLog(for: ex.id)?.sets.last
-                let set = SetLog(reps: prev?.reps ?? 10, weight: prev?.weight ?? 0, seconds: prev?.seconds ?? 40)
-                store.activeSession?.exercises.append(ExerciseLog(exerciseID: ex.id, sets: [set, set, set]))
+                // Cada serie con su propio id (los récords comparan series por id).
+                let sets = (0..<3).map { _ in
+                    SetLog(reps: prev?.reps ?? 10, weight: prev?.weight ?? 0, seconds: prev?.seconds ?? 40)
+                }
+                store.activeSession?.exercises.append(ExerciseLog(exerciseID: ex.id, sets: sets))
             }
         }
         .confirmationDialog("¿Terminar entreno?", isPresented: $confirmFinish, titleVisibility: .visible) {
@@ -98,7 +101,9 @@ struct ActiveWorkoutView: View {
                             .font(.headline)
                             .foregroundStyle(Theme.onInverse)
                             .padding(.horizontal, 18).padding(.vertical, 12)
-                            .background(Capsule().fill(Theme.reminder))
+                            .multilineTextAlignment(.center)
+                    .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.reminder))
+                    .padding(.horizontal, 20)
                             .frame(maxHeight: .infinity, alignment: .top)
                             .padding(.top, 10)
                             .transition(.move(edge: .top).combined(with: .opacity))
@@ -161,9 +166,11 @@ struct ActiveWorkoutView: View {
         guard let session = store.activeSession, session.exercises.indices.contains(exerciseIndex) else { return }
         let log = session.exercises[exerciseIndex]
         setsDone += 1
-        if store.isPR(exerciseID: log.exerciseID, set: set) {
-            prMessage = "🏆 ¡Nueva marca en \(store.exercise(log.exerciseID)?.name ?? "")!"
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { prMessage = nil }
+        if store.isPR(exerciseID: log.exerciseID, set: set, in: session) {
+            let oneRM = Int(AppStore.oneRM(weight: set.weight, reps: set.reps).rounded())
+            prMessage = "🏆 Récord en \(store.exercise(log.exerciseID)?.name ?? "") · \(set.weight.clean) kg × \(set.reps) · 1RM est. \(oneRM) kg"
+            haptic(.success)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { prMessage = nil }
         }
         restTotal = log.restSeconds
         restEnd = Date().addingTimeInterval(TimeInterval(log.restSeconds))
