@@ -7,7 +7,11 @@ import CryptoKit
 // `public.user_data` (una fila por usuario; las reglas RLS impiden leer o
 // escribir las de otros y, además, la app pide solo su fila y rechaza cualquier
 // otra). Se sube al cambiar algo y se baja al abrir la app.
-// Gana la versión más reciente; la otra se guarda en Copias por si acaso.
+// No se comparan relojes. Si solo cambió un lado, gana ese. Si cambiaron los
+// dos (otro dispositivo subió y aquí hay cambios sin subir), se suben los de
+// aquí y la versión que había en tu cuenta se guarda antes en Copias
+// (`LifeOS-cuenta-sustituida-…`). Al bajar, lo de aquí se guarda antes en
+// Copias (`LifeOS-antes-de-sincronizar-…`). Ver `decide` y `syncPass`.
 // Lo propio de cada dispositivo (Salud y Tiempo de uso) no se sube.
 
 enum SyncService {
