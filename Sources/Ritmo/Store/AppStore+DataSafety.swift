@@ -33,6 +33,8 @@ struct DataLoadOutcome {
     var dropped: [String: Int] = [:]
     /// Copia del original guardada en Copias antes de reescribirlo.
     var keptOriginal: URL?
+    /// Versión del formato del archivo (1 si no la tiene).
+    var fileFormat = AppData.currentFormatVersion
 
     var droppedTotal: Int { dropped.values.reduce(0, +) }
     /// Solo una instalación nueva (sin archivo) recibe datos de ejemplo.
@@ -42,6 +44,7 @@ struct DataLoadOutcome {
 enum DataLoad {
     static let unreadablePrefix = "LifeOS-no-se-pudo-abrir-"
     static let droppedPrefix = "LifeOS-antes-de-descartar-"
+    static let newerPrefix = "LifeOS-version-mas-nueva-"
 
     static func load(fileURL: URL, backupDir: URL, now: Date = Date()) -> DataLoadOutcome {
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return DataLoadOutcome() }
@@ -64,8 +67,13 @@ enum DataLoad {
             }
         }
         var outcome = DataLoadOutcome(data: decoded, dropped: log.dropped)
+        outcome.fileFormat = AppData.formatVersion(of: raw)
         if log.total > 0 {
             outcome.keptOriginal = try? setAside(fileURL, prefix: droppedPrefix, in: backupDir, now: now, move: false)
+        } else if outcome.fileFormat > AppData.currentFormatVersion {
+            // Archivo de una versión más nueva de la app (p. ej. al volver a una anterior):
+            // se abre con lo que se entiende y el original queda a salvo en Copias.
+            outcome.keptOriginal = try? setAside(fileURL, prefix: newerPrefix, in: backupDir, now: now, move: false)
         }
         return outcome
     }
@@ -149,10 +157,19 @@ extension AppStore {
             return DataTexts.recoveryNoAccount
         }
         do {
-            guard let remote = try await env.transport.fetch(userID: account.userID, token: account.accessToken),
-                  let remoteData = SyncService.merged(remote: remote.payload, keepingDeviceFieldsOf: data) else {
+            guard let remote = try await env.transport.fetch(userID: account.userID, token: account.accessToken) else {
                 return DataTexts.recoveryAccountEmpty
             }
+            let info = SyncService.formatInfo(of: remote.payload)
+            if info.format > AppData.currentFormatVersion {
+                setSyncPause(SyncPause(remoteFormat: info.format, remoteApp: info.app), env)
+                return DataTexts.updateMessage(remoteApp: info.app, localApp: env.appVersion)
+            }
+            guard let merged = SyncService.mergedReporting(remote: remote.payload, keepingDeviceFieldsOf: data),
+                  merged.dropped == 0 else {
+                return DataTexts.syncAccountItemsUnreadable
+            }
+            let remoteData = merged.data
             dataProblem = nil
             applyRemote(remoteData)
             let ledger = env.ledger

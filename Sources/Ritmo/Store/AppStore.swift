@@ -62,7 +62,22 @@ struct AppData: Codable {
     // v3.2: revisión semanal (clave = DayKey del lunes de la semana)
     var weeks: [String: WeekNote] = [:]
 
+    /// Versión del formato guardado. Súbela cuando un cambio haga que una versión
+    /// anterior de la app no pueda leer y volver a guardar tus datos sin perder nada
+    /// (por ejemplo, un valor nuevo en un enum o una lista nueva que no debe vaciarse).
+    /// Los archivos sin este campo (anteriores a que existiera) son de la versión 1.
+    static let currentFormatVersion = 1
+    static let formatVersionKey = "formatVersion"
+    /// Siempre se guarda la versión de esta app (lo que se lee de un archivo no se conserva).
+    let formatVersion = AppData.currentFormatVersion
+
     init() {}
+
+    /// Versión del formato de unos datos en JSON, sin decodificarlos. Sin campo → 1.
+    static func formatVersion(of raw: Data) -> Int {
+        let object = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any]
+        return (object?[formatVersionKey] as? Int) ?? 1
+    }
 
     enum CodingKeys: String, CodingKey {
         case userName, events, reminders, habits, routines, challenges, templates, sessions, bodyWeights
@@ -71,6 +86,7 @@ struct AppData: Codable {
         case health, healthLinked, saveWorkoutsToHealth, weeklyReviewReminder, stepGoal, weeklyWorkoutGoal
         case bedtimeReminder
         case weeks
+        case formatVersion
     }
 
     init(from decoder: Decoder) throws {
@@ -319,6 +335,7 @@ final class AppStore: ObservableObject {
             // Con el original ya a salvo en Copias, se reescribe limpio para avisar una sola vez.
             if outcome.keptOriginal != nil { saveNow() }
         }
+        restoreSyncPause()
         applyLaunchArguments()
         applyWidgetActions()
         publishWidgets()

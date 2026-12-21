@@ -13,6 +13,37 @@ enum DataTexts {
     // TEXTO PROVISIONAL
     static let syncForeignRow = "Tu cuenta devolvió datos que no son tuyos. No se ha tocado nada en este iPhone."
 
+    // TEXTO PROVISIONAL
+    static let syncAccountItemsUnreadable = "Hay datos en tu cuenta que este iPhone no puede abrir. "
+        + "No se ha bajado ni subido nada; prueba a actualizar Life OS."
+
+    // MARK: Versión más nueva en tu cuenta (A5)
+
+    // TEXTO PROVISIONAL
+    static let pauseCardLabel = "SINCRONIZACIÓN EN PAUSA"
+    // TEXTO PROVISIONAL
+    static let pauseCardTitle = "Actualiza Life OS"
+    // TEXTO PROVISIONAL
+    static func updateMessage(remoteApp: String?, localApp: String) -> String {
+        let remote = remoteApp.map { "Tu cuenta tiene datos de Life OS \($0) (aquí \(localApp))." }
+            ?? "Tu cuenta tiene datos de una versión más nueva de Life OS (aquí \(localApp))."
+        return remote + " Hasta que actualices no se toca tu cuenta; lo que hagas se guarda en este iPhone."
+    }
+    // TEXTO PROVISIONAL
+    static let pauseHowTo = "Cómo actualizar"
+    // TEXTO PROVISIONAL
+    static let pauseNotNow = "Ahora no"
+    // TEXTO PROVISIONAL
+    static let pauseHowToMessage = "Instala la última versión de Life OS en este iPhone, igual que la instalaste "
+        + "(la .ipa más reciente con Sideloadly o AltStore). Tus datos se quedan en el iPhone y la sincronización "
+        + "se reanuda sola al abrir la app actualizada."
+    // TEXTO PROVISIONAL
+    static let pauseSettingsStatus = "En pausa: actualiza Life OS para sincronizar"
+    // TEXTO PROVISIONAL
+    static let pauseAlertTitle = "Actualiza Life OS"
+    // TEXTO PROVISIONAL
+    static let ok = "Vale"
+
     // MARK: Elementos sueltos ilegibles (A4)
 
     // TEXTO PROVISIONAL

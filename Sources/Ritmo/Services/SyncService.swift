@@ -37,19 +37,37 @@ enum SyncService {
 
     // MARK: Datos ↔ JSON
 
+    /// Datos sobre lo subido que no son tus datos (no cuentan en la huella).
+    static let appVersionKey = "appVersion"
+    static let metaKeys: Set<String> = [appVersionKey]
+
     /// Lo que se sube: tus datos sin lo propio del dispositivo, con claves ordenadas.
-    static func payload(_ data: AppData) -> Data? {
+    /// Lleva la versión del formato y, si se indica, la versión de la app que lo subió
+    /// (para poder decir «tu cuenta tiene datos de Life OS X.Y»).
+    static func payload(_ data: AppData, appVersion: String? = nil) -> Data? {
         guard let raw = try? JSONEncoder().encode(data),
               var object = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] else { return nil }
         for key in deviceOnlyKeys { object.removeValue(forKey: key) }
+        if let appVersion { object[appVersionKey] = appVersion }
         return try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+    }
+
+    /// Versión del formato y de la app de unos datos subidos.
+    static func formatInfo(of payload: Data) -> (format: Int, app: String?) {
+        let object = (try? JSONSerialization.jsonObject(with: payload)) as? [String: Any]
+        return (AppData.formatVersion(of: payload), object?[appVersionKey] as? String)
     }
 
     /// Huella de los datos para saber si cambiaron. Las listas de números o
     /// textos se ordenan antes, porque los conjuntos (días de la semana…) salen
-    /// en distinto orden cada vez que se abre la app.
+    /// en distinto orden cada vez que se abre la app. La versión de la app no cuenta.
     static func digest(_ payload: Data) -> String {
-        let canonical = (try? JSONSerialization.jsonObject(with: payload))
+        var json = try? JSONSerialization.jsonObject(with: payload)
+        if var object = json as? [String: Any] {
+            for key in metaKeys { object.removeValue(forKey: key) }
+            json = object
+        }
+        let canonical = json
             .map(canonicalize)
             .flatMap { try? JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys, .fragmentsAllowed]) } ?? payload
         return SHA256.hash(data: canonical).map { String(format: "%02x", $0) }.joined()
@@ -70,14 +88,20 @@ enum SyncService {
 
     /// Datos de la nube con lo propio de este dispositivo (Salud, Tiempo de uso).
     static func merged(remote payload: Data, keepingDeviceFieldsOf local: AppData) -> AppData? {
-        guard var remote = try? JSONDecoder().decode(AppData.self, from: payload) else { return nil }
+        mergedReporting(remote: payload, keepingDeviceFieldsOf: local)?.data
+    }
+
+    /// Igual, diciendo cuántos elementos de tu cuenta no se pudieron leer.
+    static func mergedReporting(remote payload: Data, keepingDeviceFieldsOf local: AppData) -> (data: AppData, dropped: Int)? {
+        guard let (decoded, log) = AppData.decodeReporting(payload) else { return nil }
+        var remote = decoded
         remote.health = local.health
         remote.healthLinked = local.healthLinked
         remote.screenTimeLinked = local.screenTimeLinked
         remote.usage = local.usage
         remote.onboarded = true
         remote.seeded = true
-        return remote
+        return (remote, log.total)
     }
 
     // MARK: Decisión

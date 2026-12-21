@@ -1381,6 +1381,7 @@ enum Diagnostics {
                  "«Borrar todos los datos» vacía todo pero respeta el tema")
 
         dataSafetyChecks(r)
+        formatVersionChecks(r)
     }
 
     /// Tus datos de ejemplo en JSON con un elemento cambiado (para simular uno ilegible).
@@ -1475,6 +1476,54 @@ enum Diagnostics {
         r.expect(!AppStore.startingData(for: partial).seed, "Y no se siembran datos de ejemplo")
     }
 
+    /// A5 · Versión del formato guardado.
+    private static func formatVersionChecks(_ r: DiagnosticRecorder) {
+        // Archivo antiguo, sin versión: se entiende como versión 1 y se lee entero.
+        let legacy = Data(#"{"userName":"Ana","seeded":true,"habits":[{"id":"7D3C2B3A-1111-4222-8333-944455556666","name":"Leer","icon":"book.fill","colorIndex":0,"kind":"check","target":1,"weekdays":[1,2,3,4,5,6,7],"log":{},"createdAt":0}]}"#.utf8)
+        r.equal(AppData.formatVersion(of: legacy), 1, "Un archivo antiguo sin versión cuenta como versión 1")
+        let legacyData = AppData.decodeReporting(legacy)
+        r.expect(legacyData?.0.userName == "Ana" && legacyData?.1.total == 0,
+                 "Un archivo antiguo sin versión se abre sin perder nada",
+                 "\(legacyData?.1.errors ?? ["no se abrió"])")
+
+        // Archivo de la versión actual.
+        var d = AppData()
+        d.userName = "Ana"
+        d.habits = [Habit(name: "Leer")]
+        let current = (try? JSONEncoder().encode(d)) ?? Data()
+        r.equal(AppData.formatVersion(of: current), AppData.currentFormatVersion, "Al guardar se escribe la versión del formato")
+        r.equal(AppData.decodeReporting(current)?.0.habits.map(\.name), ["Leer"], "Un archivo de la versión actual se abre entero")
+
+        // Lo que se sube lleva la versión del formato y la de la app; la de la app no cambia la huella.
+        let withApp = SyncService.payload(d, appVersion: "3.2")
+        let info = withApp.map(SyncService.formatInfo)
+        r.expect(info?.format == AppData.currentFormatVersion && info?.app == "3.2",
+                 "Lo que se sube lleva la versión del formato y la de la app")
+        r.equal(withApp.map(SyncService.digest), SyncService.payload(d).map(SyncService.digest),
+                "La versión de la app no cuenta como cambio de tus datos")
+
+        // Un archivo local de una versión más nueva se abre, y el original queda en Copias.
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("lifeos-version-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: dir) }
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("ritmo.json")
+        let newer = versioned(d, format: AppData.currentFormatVersion + 1, app: "9.0")
+        try? newer.write(to: file)
+        let outcome = DataLoad.load(fileURL: file, backupDir: dir.appendingPathComponent("Copias"), now: today)
+        r.expect(outcome.problem == nil && outcome.data?.userName == "Ana"
+                 && outcome.keptOriginal.flatMap { try? Data(contentsOf: $0) } == newer,
+                 "Un archivo de una versión más nueva se abre y el original queda en Copias")
+    }
+
+    /// `data` en JSON con otra versión del formato (y de la app que lo subió).
+    static func versioned(_ data: AppData, format: Int, app: String?) -> Data {
+        let raw = SyncService.payload(data, appVersion: app) ?? Data()
+        guard var object = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any] else { return raw }
+        object[AppData.formatVersionKey] = format
+        return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? raw
+    }
+
     // MARK: Sincronización (red simulada)
 
     nonisolated static let syncUser = "11111111-aaaa-4bbb-8ccc-000000000001"
@@ -1486,7 +1535,8 @@ enum Diagnostics {
         let account = AuthService.Account(userID: user, email: nil, provider: "email", accessToken: "token",
                                           refreshToken: "refresh", expiresAt: .distantFuture)
         s.syncEnvironment = SyncEnvironment(transport: transport, ledger: .inMemory(), isSignedIn: { true },
-                                            account: { account }, device: "Diagnóstico", autoSync: false)
+                                            account: { account }, device: "Diagnóstico", appVersion: "3.2",
+                                            autoSync: false)
         return s
     }
 
@@ -1500,6 +1550,62 @@ enum Diagnostics {
         await ownRowChecks(r)
         await concurrentEditChecks(r)
         await recoveryChecks(r)
+        await newerAccountChecks(r)
+    }
+
+    /// A5 · Tu cuenta tiene datos de una versión más nueva de Life OS.
+    private static func newerAccountChecks(_ r: DiagnosticRecorder) async {
+        let fake = FakeSyncTransport()
+        let s = syncedStore(fake, name: "Aquí")
+        var future = AppData()
+        future.userName = "Desde la versión nueva"
+        let newer = versioned(future, format: AppData.currentFormatVersion + 1, app: "9.1")
+        fake.remote = SyncService.Remote(payload: newer, stamp: "s9", updatedAt: Date())
+        s.data.userName = "Cambio aquí"
+        await s.syncNow()
+        r.expect(fake.uploads.isEmpty, "Con datos más nuevos en tu cuenta no se sube nada encima")
+        r.equal(s.data.userName, "Cambio aquí", "Ni se bajan: tus datos de aquí siguen igual")
+        r.equal(s.syncState.paused, SyncPause(remoteFormat: AppData.currentFormatVersion + 1, remoteApp: "9.1"),
+                "La sincronización queda en pausa con la versión de tu cuenta")
+        r.expect(s.syncEnvironment?.ledger.pause != nil && s.syncEnvironment?.ledger.dirty == true,
+                 "La pausa se recuerda y lo hecho aquí queda pendiente de subir")
+        r.equal(DataTexts.updateMessage(remoteApp: "9.1", localApp: "3.2").hasPrefix("Tu cuenta tiene datos de Life OS 9.1 (aquí 3.2)."),
+                true, "El aviso dice qué versión hay en tu cuenta y cuál aquí")
+
+        let now = Date()
+        r.expect(s.showsSyncPauseCard(now: now), "Inicio muestra la tarjeta «Sincronización en pausa»")
+        s.hideSyncPauseCard(now: now)
+        r.expect(!s.showsSyncPauseCard(now: now.addingTimeInterval(3600))
+                 && s.showsSyncPauseCard(now: now.addingTimeInterval(25 * 3600)),
+                 "«Ahora no» la oculta 24 horas")
+
+        // Tras actualizar (la cuenta ya es de un formato que se entiende), se reanuda sola.
+        fake.setRemote(future, stamp: "s10")
+        await s.syncNow()
+        r.expect(s.syncState.paused == nil && s.syncEnvironment?.ledger.pause == nil,
+                 "Cuando la cuenta vuelve a ser legible la pausa se quita sola")
+
+        // «Descargar desde tu cuenta» tampoco baja datos más nuevos.
+        let recFake = FakeSyncTransport()
+        let rec = syncedStore(recFake, name: "Local")
+        rec.dataProblem = .locked
+        recFake.remote = SyncService.Remote(payload: newer, stamp: "s9", updatedAt: Date())
+        let message = await rec.resolveDataProblemFromAccount()
+        r.expect(message != nil && rec.data.userName == "Local" && rec.dataProblem != nil,
+                 "«Descargar desde tu cuenta» no baja datos de una versión más nueva")
+
+        // Datos de tu cuenta con un elemento que aquí no se entiende: ni se bajan ni se pisan.
+        let oddFake = FakeSyncTransport()
+        let odd = syncedStore(oddFake, name: "Local")
+        var withReminders = AppData()
+        withReminders.reminders = [ReminderItem(title: "Uno"), ReminderItem(title: "Raro")]
+        oddFake.remote = SyncService.Remote(payload: jsonBreaking(withReminders, field: "reminders", index: 1,
+                                                                  set: "bucket", to: "algoNuevo"),
+                                            stamp: "s5", updatedAt: Date())
+        odd.data.userName = "Cambio"
+        await odd.syncNow()
+        r.expect(oddFake.uploads.isEmpty && odd.data.userName == "Cambio" && odd.syncState.error == DataTexts.syncAccountItemsUnreadable,
+                 "Si algo de tu cuenta no se entiende aquí, no se baja ni se pisa")
     }
 
     /// A4 · Con un problema al abrir no se sube nada hasta que eliges.

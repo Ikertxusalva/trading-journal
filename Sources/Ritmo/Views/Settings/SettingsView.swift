@@ -237,9 +237,11 @@ struct AccountSection: View {
     @EnvironmentObject var store: AppStore
     @ObservedObject private var auth = AuthService.shared
     @State private var confirmSignOut = false
+    @State private var showPausedAlert = false
 
     private var syncStatus: String {
         if store.syncState.running { return "Sincronizando…" }
+        if store.syncState.paused != nil { return DataTexts.pauseSettingsStatus }
         if let e = store.syncState.error { return e }
         guard let d = store.lastSyncDate else { return "Aún no se ha sincronizado" }
         return "Sincronizado " + d.formatted(.relative(presentation: .named))
@@ -256,10 +258,16 @@ struct AccountSection: View {
                     HStack {
                         Text(syncStatus)
                             .font(.footnote)
-                            .foregroundStyle(store.syncState.error == nil ? Theme.textSecondary : Theme.warning)
+                            .foregroundStyle(store.syncState.error == nil && store.syncState.paused == nil
+                                             ? Theme.textSecondary : Theme.warning)
                         Spacer()
-                        Button("Sincronizar ahora") { Task { await store.syncNow() } }
-                            .disabled(store.syncState.running)
+                        Button("Sincronizar ahora") {
+                            Task {
+                                await store.syncNow()
+                                if store.syncState.paused != nil { showPausedAlert = true }
+                            }
+                        }
+                        .disabled(store.syncState.running)
                     }
                 }
                 Button("Cerrar sesión", role: .destructive) { confirmSignOut = true }
@@ -283,6 +291,11 @@ struct AccountSection: View {
         } footer: {
             Text(auth.isSignedIn ? "Con la sincronización, tus hábitos, entrenos y agenda se guardan en tu cuenta y llegan a tus otros dispositivos. Salud y Tiempo de uso se quedan en cada dispositivo."
                                  : "Entra con Apple o con tu correo para tener tu cuenta de Life OS.")
+        }
+        .alert(DataTexts.pauseAlertTitle, isPresented: $showPausedAlert) {
+            Button(DataTexts.ok, role: .cancel) {}
+        } message: {
+            Text(DataTexts.updateMessage(remoteApp: store.syncState.paused?.remoteApp, localApp: AppStore.appVersion))
         }
     }
 }

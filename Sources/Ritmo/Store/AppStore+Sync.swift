@@ -12,6 +12,16 @@ struct SyncState: Equatable {
     var running = false
     var lastSync: Date?
     var error: String?
+    /// En pausa porque tu cuenta tiene datos de una versión más nueva de Life OS.
+    var paused: SyncPause?
+}
+
+/// Tu cuenta tiene datos de un formato más nuevo que el que entiende esta app:
+/// no se toca la cuenta hasta que actualices. Lo que hagas se sigue guardando aquí.
+struct SyncPause: Equatable {
+    var remoteFormat: Int
+    /// Versión de Life OS que subió esos datos (si la apuntó).
+    var remoteApp: String?
 }
 
 /// Lo que este dispositivo recuerda de la sincronización. En la app vive en
@@ -64,9 +74,25 @@ final class SyncLedger {
         set { put(newValue?.timeIntervalSince1970, AppStore.SyncKey.lastSync) }
     }
 
+    var pause: SyncPause? {
+        get {
+            guard let format = get(AppStore.SyncKey.pausedFormat) as? Int else { return nil }
+            return SyncPause(remoteFormat: format, remoteApp: get(AppStore.SyncKey.pausedApp) as? String)
+        }
+        set {
+            put(newValue?.remoteFormat, AppStore.SyncKey.pausedFormat)
+            put(newValue?.remoteApp, AppStore.SyncKey.pausedApp)
+        }
+    }
+    /// «Ahora no» en la tarjeta de Inicio la oculta hasta esta fecha.
+    var pauseCardHiddenUntil: Date? {
+        get { (get(AppStore.SyncKey.pauseCardHiddenUntil) as? Double).map { Date(timeIntervalSince1970: $0) } }
+        set { put(newValue?.timeIntervalSince1970, AppStore.SyncKey.pauseCardHiddenUntil) }
+    }
+
     /// Olvida la cuenta (cerrar sesión, cambiar de cuenta…).
     func forgetAccount() {
-        stamp = nil; digest = nil; user = nil; lastSync = nil
+        stamp = nil; digest = nil; user = nil; lastSync = nil; pause = nil; pauseCardHiddenUntil = nil
     }
 }
 
@@ -79,6 +105,8 @@ struct SyncEnvironment {
     /// Cuenta con el token al día (renueva si hace falta).
     var account: @MainActor () async -> AuthService.Account?
     var device: String
+    /// Versión de esta app (se guarda junto con lo que se sube).
+    var appVersion: String
     /// Subir solo a los pocos segundos de cada cambio (en el diagnóstico, no).
     var autoSync: Bool
 
@@ -92,6 +120,7 @@ struct SyncEnvironment {
                 return AuthService.shared.account
             },
             device: UIDevice.current.name,
+            appVersion: AppStore.appVersion,
             autoSync: true)
     }
 }
@@ -105,6 +134,14 @@ extension AppStore {
         static let localModified = "sync.localModified"
         static let user = "sync.user"
         static let lastSync = "sync.lastSync"
+        static let pausedFormat = "sync.pausedFormat"
+        static let pausedApp = "sync.pausedApp"
+        static let pauseCardHiddenUntil = "sync.pauseCardHiddenUntil"
+    }
+
+    /// Versión de Life OS (CFBundleShortVersionString).
+    static var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
     }
 
     static let syncBackupName = "LifeOS-antes-de-sincronizar.json"
@@ -149,6 +186,11 @@ extension AppStore {
         syncState = SyncState()
     }
 
+    /// Al abrir: recupera la pausa por versión que quedó apuntada.
+    func restoreSyncPause() {
+        syncState.paused = syncEnvironment?.ledger.pause
+    }
+
     /// Compara con la cuenta y sube o baja lo que toque.
     ///
     /// Si ya hay una sincronización en marcha no se descarta la petición: se apunta
@@ -189,7 +231,9 @@ extension AppStore {
             }
             // Foto de lo que hay ahora. Todo lo que se decida y suba es esta foto;
             // lo que cambie mientras tanto se detecta al final comparando huellas.
-            guard let payload = SyncService.payload(data) else { throw SyncService.SyncError.invalidResponse }
+            guard let payload = SyncService.payload(data, appVersion: env.appVersion) else {
+                throw SyncService.SyncError.invalidResponse
+            }
             let digest = SyncService.digest(payload)
             var dirty = ledger.dirty
             // Solo cambió algo propio del dispositivo (Salud…): no hay nada que subir.
@@ -198,7 +242,24 @@ extension AppStore {
                 ledger.dirty = false
             }
             let remote = try await env.transport.fetch(userID: account.userID, token: account.accessToken)
-            let remoteData = remote.flatMap { SyncService.merged(remote: $0.payload, keepingDeviceFieldsOf: data) }
+            // A5 · Datos de una versión más nueva: no se bajan (no se entenderían del todo)
+            // ni se sube nada encima. Lo de aquí se sigue guardando y queda pendiente.
+            if let remote {
+                let info = SyncService.formatInfo(of: remote.payload)
+                if info.format > AppData.currentFormatVersion {
+                    setSyncPause(SyncPause(remoteFormat: info.format, remoteApp: info.app), env)
+                    syncState.error = nil
+                    return false
+                }
+            }
+            setSyncPause(nil, env)
+            let merged = remote.flatMap { SyncService.mergedReporting(remote: $0.payload, keepingDeviceFieldsOf: data) }
+            if let merged, merged.dropped > 0 {
+                // Algo de tu cuenta no se puede leer aquí: ni se baja (se perdería) ni se pisa.
+                syncState.error = DataTexts.syncAccountItemsUnreadable
+                return false
+            }
+            let remoteData = merged?.data
             let decision = SyncService.decide(
                 remoteStamp: remote?.stamp, knownStamp: ledger.stamp, dirty: dirty,
                 localItems: Backup.itemCount(data), remoteItems: remoteData.map(Backup.itemCount) ?? 0)
@@ -246,6 +307,25 @@ extension AppStore {
             syncState.error = (error as? LocalizedError)?.errorDescription ?? "Sin conexión. Se reintentará."
             return false
         }
+    }
+
+    /// Pone o quita la pausa por versión (y la recuerda entre aperturas).
+    func setSyncPause(_ pause: SyncPause?, _ env: SyncEnvironment) {
+        guard env.ledger.pause != pause || syncState.paused != pause else { return }
+        env.ledger.pause = pause
+        if pause == nil { env.ledger.pauseCardHiddenUntil = nil }
+        syncState.paused = pause
+    }
+
+    /// La tarjeta «Sincronización en pausa» de Inicio (salvo si pulsaste «Ahora no» hace menos de 24 h).
+    func showsSyncPauseCard(now: Date = Date()) -> Bool {
+        guard syncState.paused != nil, canSync else { return false }
+        return (syncEnvironment?.ledger.pauseCardHiddenUntil).map { now >= $0 } ?? true
+    }
+
+    func hideSyncPauseCard(now: Date = Date()) {
+        syncEnvironment?.ledger.pauseCardHiddenUntil = now.addingTimeInterval(24 * 3600)
+        objectWillChange.send()
     }
 
     static let replacedAccountCopyName = "LifeOS-cuenta-sustituida.json"
