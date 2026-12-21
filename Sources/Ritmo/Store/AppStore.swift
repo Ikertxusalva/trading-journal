@@ -724,10 +724,14 @@ final class AppStore: ObservableObject {
             let extra = records.isEmpty ? "" : (records.count == 1 ? " · 1 récord nuevo" : " · \(records.count) récords nuevos")
             show("Entreno guardado · \(s.completedSets) series · \(Int(s.volume)) kg" + extra, icon: "trophy.fill")
         }
+        workoutRestEnd = nil
+        NotificationService.cancelRest()
         activeSession = nil
     }
 
     func discardWorkout() {
+        workoutRestEnd = nil
+        NotificationService.cancelRest()
         activeSession = nil
     }
 

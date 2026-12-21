@@ -225,7 +225,7 @@ struct ActiveWorkoutBanner: View {
     @State private var confirmDiscard = false
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 2) {
             Button(action: onTap) {
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     HStack(spacing: 12) {
@@ -257,11 +257,13 @@ struct ActiveWorkoutBanner: View {
                     .foregroundStyle(Theme.textSecondary)
                     .frame(width: 30, height: 30)
                     .background(Circle().fill(Theme.fillStrong))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Descartar entreno")
         }
-        .padding(10)
+        .padding(.vertical, 10).padding(.leading, 10).padding(.trailing, 3)
         .background(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .fill(.regularMaterial)

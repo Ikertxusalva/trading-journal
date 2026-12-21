@@ -59,7 +59,7 @@ extension ActiveWorkoutView {
                     .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.energy))
                     .padding(.horizontal, 20)
                     .frame(maxHeight: .infinity, alignment: .top)
-                    .padding(.top, 70)
+                    .padding(.top, 124)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
