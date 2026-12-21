@@ -25,6 +25,7 @@ struct HomeView: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
                 progressCard(summary)
+                WeeklyCard()
                 habitStrip
                 DayTimeline(items: store.agenda(on: selectedDate))
                 agendaSection

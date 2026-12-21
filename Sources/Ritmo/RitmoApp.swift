@@ -31,7 +31,11 @@ struct RitmoApp: App {
                 .onAppear { store.rollOverReminders() }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { store.saveNow() }
+            if phase == .background {
+                store.saveNow()
+                store.backUpNow()
+                store.scheduleWeeklyReviewReminder()
+            }
             if phase == .active {
                 store.applyWidgetActions()
                 store.rollOverReminders()

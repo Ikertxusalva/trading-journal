@@ -283,6 +283,8 @@ struct WorkoutSession: Identifiable, Codable, Hashable {
     var end: Date?
     var exercises: [ExerciseLog]
     var rating: Int? = nil
+    /// Copia en la app Salud: nil = no se pidió, false = pendiente, true = guardado.
+    var savedToHealth: Bool? = nil
 
     var volume: Double {
         exercises.flatMap(\.sets).filter(\.done).reduce(0) { $0 + Double($1.reps) * $1.weight }
@@ -291,6 +293,10 @@ struct WorkoutSession: Identifiable, Codable, Hashable {
     var completedSets: Int {
         exercises.flatMap(\.sets).filter(\.done).count
     }
+
+    /// Sufijo de los entrenos en versión suave (día de preparación baja).
+    static let lightSuffix = " · suave"
+    var isLight: Bool { name.hasSuffix(Self.lightSuffix) }
 
     var duration: TimeInterval {
         (end ?? Date()).timeIntervalSince(start)
@@ -309,6 +315,27 @@ struct DayNote: Codable, Hashable {
     var intention = ""
     var water = 0
     var focusMinutes = 0
+}
+
+/// Notas de una semana: la revisión del domingo y la intención con la que empieza.
+struct WeekNote: Codable, Hashable {
+    /// Intención para esta semana (se escribe en la revisión de la anterior).
+    var intention = ""
+    var wentWell = ""
+    var toChange = ""
+    /// Cuándo se hizo la revisión de esta semana (nil = pendiente).
+    var reviewedAt: Date? = nil
+
+    init() {}
+
+    // Tolerante a campos ausentes, para poder añadir más sin romper copias antiguas.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        intention = (try? c.decodeIfPresent(String.self, forKey: .intention)) ?? ""
+        wentWell = (try? c.decodeIfPresent(String.self, forKey: .wentWell)) ?? ""
+        toChange = (try? c.decodeIfPresent(String.self, forKey: .toChange)) ?? ""
+        reviewedAt = (try? c.decodeIfPresent(Date.self, forKey: .reviewedAt)) ?? nil
+    }
 }
 
 // MARK: - Utilidades de fecha

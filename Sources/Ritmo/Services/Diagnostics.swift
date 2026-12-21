@@ -50,7 +50,7 @@ final class DiagnosticRecorder {
 @MainActor
 enum Diagnostics {
     static let logicSections = ["Calendario", "Recordatorios", "Añadir rápido", "Hábitos", "Rutinas",
-                                "Retos", "Entreno", "Salud", "DetoxM", "Widgets", "Datos"]
+                                "Retos", "Entreno", "Salud", "DetoxM", "Widgets", "Semana", "Datos"]
 
     /// Ejecuta todas las pruebas de lógica. Es rápido (milisegundos) y no tiene efectos.
     static func runLogic() -> [DiagnosticCheck] {
@@ -62,7 +62,7 @@ enum Diagnostics {
         let suites: [(String, (DiagnosticRecorder) -> Void)] = [
             ("Calendario", calendar), ("Recordatorios", reminders), ("Añadir rápido", quickAdd),
             ("Hábitos", habits), ("Rutinas", routines), ("Retos", challenges), ("Entreno", workouts),
-            ("Salud", health), ("DetoxM", detox), ("Widgets", widgets), ("Datos", dataChecks),
+            ("Salud", health), ("DetoxM", detox), ("Widgets", widgets), ("Semana", weekly), ("Datos", dataChecks),
         ]
         for (name, suite) in suites {
             r.section = name
@@ -123,6 +123,17 @@ enum Diagnostics {
         r.info("Widgets", group ? "Conectados (App Group \(WidgetShared.groupID))"
                : "Sin App Group: los widgets muestran un ejemplo. Reinstala la .ipa con Sideloadly",
                warning: !group)
+        if let folder = UserDefaults.standard.string(forKey: Backup.Key.folderName) {
+            let last = UserDefaults.standard.double(forKey: Backup.Key.lastFolderBackup)
+            let error = UserDefaults.standard.string(forKey: Backup.Key.lastError)
+            r.info("Copias de seguridad", error ?? "En «\(folder)» · "
+                   + (last > 0 ? "última \(Date(timeIntervalSince1970: last).formatted("dMMMHHmm"))" : "aún no hay ninguna"),
+                   warning: error != nil)
+        } else {
+            let local = store.localBackupDirectory.map { Backup.datedBackups(in: $0).count } ?? 0
+            r.info("Copias de seguridad", "Solo en este iPhone (\(local) copias). Elige una carpeta de iCloud Drive en Ajustes",
+                   warning: true)
+        }
         r.info("Tiempo de uso", d.screenTimeLinked ? "Conectado" : "Sin conectar: DetoxM usa tus sesiones y datos de ejemplo")
         return r.checks
     }
@@ -395,6 +406,17 @@ enum Diagnostics {
                  "El resumen del día cuenta los hábitos hechos y los que tocan",
                  "Se obtuvo \(summary.habitsDone) de \(summary.habitsTotal)")
 
+        // Constancia: el historial anterior a la fecha de creación también cuenta
+        // (pasa con los datos de ejemplo y al restaurar una copia).
+        let h = fresh()
+        var old = Habit(name: "Estirar")
+        old.log[DayKey.of(today.adding(days: -10))] = 1
+        h.upsert(old)
+        r.equal(h.habitStart(old), today.adding(days: -10), "Un hábito cuenta desde su primer registro si es anterior a su creación")
+        r.equal(h.habitCompletion(on: today.adding(days: -10)), 1.0, "La constancia muestra los días registrados antes de crear el hábito")
+        r.equal(h.habitCompletion(on: today.adding(days: -11)), nil, "Antes del primer registro el hábito no cuenta en la constancia")
+        r.equal(h.habitCompletion(on: today.adding(days: -5)), 0.0, "Un día sin hacer el hábito cuenta como no cumplido")
+
         s.delete(get(water))
         r.expect(!s.data.habits.contains { $0.id == water.id }, "Borrar un hábito lo quita")
         s.performUndo()
@@ -585,6 +607,82 @@ enum Diagnostics {
         let empty = fresh()
         r.equal(empty.report(.week).metricName, "Minutos de entreno al día",
                 "Sin datos de Salud el informe muestra minutos de entreno")
+
+        trainingWithHealth(r, good: good, bad: bad)
+    }
+
+    /// Aviso de preparación baja, versión suave y copia de entrenos en Salud.
+    private static func trainingWithHealth(_ r: DiagnosticRecorder, good: HealthSnapshot, bad: HealthSnapshot) {
+        let s = fresh()
+        r.expect(s.lowReadinessToday() == nil, "Sin datos de Salud no hay aviso de preparación baja")
+        s.data.health = good
+        r.expect(s.lowReadinessToday() == nil, "Con buena preparación no hay aviso")
+        s.data.health = bad
+        r.expect(s.lowReadinessToday().map { $0 < 60 } == true, "Con preparación baja aparece el aviso")
+
+        // Versión suave
+        let warm = SetLog(reps: 10, weight: 40, isWarmup: true)
+        let heavy = ExerciseLog(exerciseID: "x", sets: [warm] + (0..<4).map { _ in SetLog(reps: 8, weight: 100) })
+        let small = ExerciseLog(exerciseID: "y", sets: (0..<2).map { _ in SetLog(reps: 12, weight: 2.5) })
+        let mid = ExerciseLog(exerciseID: "z", sets: (0..<3).map { _ in SetLog(reps: 10, weight: 20) })
+        let light = AppStore.lightened([heavy, small, mid], increment: 2.5)
+        r.equal(light[0].sets.filter { !$0.isWarmup }.count, 3, "Versión suave: 4 series de trabajo pasan a 3")
+        r.equal(light[0].sets.first?.weight, 40, "Versión suave: el calentamiento no cambia")
+        r.equal(light[0].sets.last?.weight, 90, "Versión suave: 100 kg pasan a 90 kg")
+        r.equal(light[2].sets.first?.weight, 17.5, "Versión suave: 20 kg pasan a 17,5 kg (múltiplo del incremento)")
+        r.equal(light[1].sets.count, 2, "Versión suave: con 2 series no se quita ninguna")
+        r.equal(light[1].sets.first?.weight, 2.5, "Versión suave: un peso que no se puede bajar se deja igual")
+
+        guard let plan = StarterPlans.all.first else { return }
+        s.install(plan)
+        let t = s.data.templates.first
+        s.startWorkout(from: t, lighter: true)
+        r.expect(s.activeSession?.isLight == true, "El entreno suave se nombra «… · suave»")
+        if var a = s.activeSession, !a.exercises.isEmpty {
+            a.exercises[0].sets[0].done = true
+            s.activeSession = a
+        }
+        s.finishWorkout()
+        s.repeatLastWorkout()
+        r.equal(s.activeSession?.name, t?.name, "Repetir un entreno suave en versión normal recupera su nombre")
+        s.discardWorkout()
+
+        // Copia en Salud (en modo memoria nunca se escribe en la app Salud real)
+        func finishOne(_ store: AppStore) {
+            store.startWorkout(from: t)
+            if var a = store.activeSession, !a.exercises.isEmpty {
+                a.exercises[0].sets[0].done = true
+                store.activeSession = a
+            }
+            store.finishWorkout()
+        }
+        let off = fresh()
+        off.install(plan)
+        finishOne(off)
+        r.expect(off.data.sessions.last.map { $0.savedToHealth == nil } == true,
+                 "Sin Salud conectada el entreno no queda pendiente de copiar")
+        let on = fresh()
+        on.install(plan)
+        on.data.healthLinked = true
+        finishOne(on)
+        r.equal(on.data.sessions.last?.savedToHealth, false, "Con Salud conectada el entreno queda pendiente de copiar")
+        r.equal(on.workoutsPendingHealth().count, 1, "Hay 1 entreno pendiente de copiar en Salud")
+        r.equal(on.workoutsPendingHealth(now: Date().adding(days: 8)).count, 0,
+                "Los pendientes de más de 7 días ya no se reintentan")
+        on.data.saveWorkoutsToHealth = false
+        finishOne(on)
+        r.expect(on.data.sessions.last.map { $0.savedToHealth == nil } == true,
+                 "Con la opción apagada el entreno no se copia en Salud")
+
+        // Los entrenos guardados antes de esta versión se siguen leyendo.
+        if let session = on.data.sessions.first,
+           let json = try? JSONEncoder().encode(session),
+           var dict = try? JSONSerialization.jsonObject(with: json) as? [String: Any] {
+            dict.removeValue(forKey: "savedToHealth")
+            let old = try? JSONSerialization.data(withJSONObject: dict)
+            let decoded = old.flatMap { try? JSONDecoder().decode(WorkoutSession.self, from: $0) }
+            r.expect(decoded != nil && decoded?.savedToHealth == nil, "Un entreno guardado sin el campo de Salud se sigue leyendo")
+        }
     }
 
     // MARK: DetoxM
@@ -616,6 +714,66 @@ enum Diagnostics {
         r.equal(DetoxSession(start: Date().addingTimeInterval(-1900), end: Date(), goalMinutes: 30).reachedGoal, true,
                 "Llegar a los minutos objetivo cuenta como conseguido")
         r.equal(4380.usageText, "1h 13m", "Los tiempos se escriben como «1h 13m»")
+    }
+
+    // MARK: Semana
+
+    private static func weekly(_ r: DiagnosticRecorder) {
+        let s = fresh()
+        // Un miércoles fijo para que la prueba no dependa del día en que se ejecuta.
+        let wed = Calendar.app.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 12))!
+        let mon = wed.startOfWeek
+        var read = Habit(name: "Leer")
+        for i in 0..<3 { read.log[DayKey.of(mon.adding(days: i))] = 1 }          // lun-mié: 3/3
+        read.log[DayKey.of(mon.adding(days: -7))] = 1                           // semana anterior: 1/7
+        read.createdAt = mon.adding(days: -14)
+        var med = Habit(name: "Meditar", kind: .minutes, target: 10)
+        med.log[DayKey.of(mon)] = 10                                            // 1/3
+        med.createdAt = mon.adding(days: -14)
+        s.upsert(read)
+        s.upsert(med)
+        var gym = WorkoutSession(name: "Empuje", start: mon.adding(days: 1), exercises: [])
+        gym.end = gym.start.addingTimeInterval(3600)
+        s.data.sessions = [gym]
+        s.data.weeklyWorkoutGoal = 3
+        s.updateDay(mon) { $0.focusMinutes = 25 }
+        s.updateDay(mon.adding(days: 1)) { $0.focusMinutes = 20 }
+
+        let rev = s.weeklyReview(for: wed, now: wed)
+        r.equal(rev.daysElapsed, 3, "La semana solo cuenta los días ya vividos")
+        r.equal(rev.habits.first { $0.habit.name == "Leer" }.map { "\($0.done)/\($0.due)" }, "3/3", "Cuenta los días cumplidos de cada hábito")
+        r.expect(abs((rev.habitRate ?? 0) - 4.0 / 6.0) < 0.001, "El % de hábitos es la media de los días",
+                 "Se obtuvo \(rev.habitRate ?? -1)")
+        r.expect((rev.habitRateDelta ?? 0) > 0, "Compara los hábitos con la semana anterior")
+        r.equal(rev.best?.habit.name, "Leer", "Destaca el hábito mejor cumplido")
+        r.equal(rev.weakest?.habit.name, "Meditar", "Señala el hábito a mejorar")
+        r.equal(rev.workouts, 1, "Cuenta los entrenos de la semana")
+        r.equal(rev.focusMinutes, 45, "Suma los minutos de foco")
+        r.expect(s.weeklyInsight(rev).contains("Meditar"), "El resumen sugiere en qué centrarse")
+
+        let sat = mon.adding(days: 5), sun = mon.adding(days: 6), nextMon = mon.adding(days: 7)
+        let at19 = { (d: Date) in Calendar.app.date(bySettingHour: 19, minute: 0, second: 0, of: d)! }
+        r.equal(s.nextWeeklyReviewReminder(now: wed), at19(sun), "El aviso de revisión es el domingo a las 19:00")
+        r.equal(s.nextWeeklyReviewReminder(now: sun.addingTimeInterval(3600 * 20)), at19(sun.adding(days: 7)),
+                "Pasada la hora del domingo, el aviso pasa al domingo siguiente")
+        s.data.weeklyReviewReminder = false
+        r.equal(s.nextWeeklyReviewReminder(now: wed), nil, "Con el aviso desactivado no se programa nada")
+        s.data.weeklyReviewReminder = true
+        r.equal(s.weekToReview(now: wed), nil, "Entre semana no pide revisar")
+        r.equal(s.weekToReview(now: sat), mon, "El sábado pide revisar la semana actual")
+        r.equal(s.weekToReview(now: nextMon.addingTimeInterval(3600 * 9)), mon, "El lunes pide revisar la semana que terminó")
+        s.saveWeeklyReview(week: sun, wentWell: "Constancia", toChange: "Dormir más", nextIntention: "Menos móvil", now: sun)
+        r.equal(s.weekToReview(now: sun), nil, "Una semana revisada ya no se vuelve a pedir")
+        r.equal(s.nextWeeklyReviewReminder(now: sat), at19(sun.adding(days: 7)),
+                "Con la semana ya revisada, el aviso es para el domingo siguiente")
+        r.equal(s.weekNote(nextMon.adding(days: 2)).intention, "Menos móvil", "La intención se guarda para la semana siguiente")
+        r.equal(s.weekNote(wed).wentWell, "Constancia", "La reflexión queda guardada en su semana")
+
+        if let raw = Backup.encode(s.data), let back = Backup.decode(raw) {
+            r.equal(back.weeks[AppStore.weekKey(wed)]?.toChange, "Dormir más", "Las revisiones se incluyen en las copias de seguridad")
+        } else {
+            r.expect(false, "Las revisiones se incluyen en las copias de seguridad")
+        }
     }
 
     // MARK: Datos
@@ -661,6 +819,47 @@ enum Diagnostics {
         } else {
             r.expect(false, "Se puede exportar una copia de seguridad")
         }
+
+        // Copias de seguridad
+        if let raw = Backup.encode(d), let back = Backup.decode(raw) {
+            r.expect(back.habits.map(\.log) == d.habits.map(\.log) && back.events.count == d.events.count
+                     && back.sessions.count == d.sessions.count,
+                     "Una copia automática se vuelve a leer con todos los datos")
+        } else {
+            r.expect(false, "Una copia automática se vuelve a leer con todos los datos")
+        }
+        let internalFormat = (try? JSONEncoder().encode(d)).flatMap(Backup.decode)
+        r.equal(internalFormat?.events.count, d.events.count, "Se puede restaurar también el archivo interno de la app")
+        r.expect(Backup.decode(Data(#"{"foo":1}"#.utf8)) == nil && Backup.decode(Data("hola".utf8)) == nil,
+                 "Un archivo que no es de Life OS no se acepta como copia")
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lifeos-prueba-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        do {
+            for back in stride(from: 5, through: 0, by: -1) {
+                try Backup.write(Data("{\"seeded\":true,\"userName\":\"\(back)\"}".utf8), to: dir, keep: 3,
+                                 includeLatest: true, now: today.adding(days: -back))
+            }
+            let dated = Backup.datedBackups(in: dir).map(\.lastPathComponent)
+            r.equal(dated, [0, 1, 2].map { Backup.datedName(for: today.adding(days: -$0)) },
+                    "Se guarda una copia por día y se borran las más antiguas")
+            let latest = try Data(contentsOf: dir.appendingPathComponent(Backup.latestName))
+            r.equal(Backup.decode(latest)?.userName, "0", "La copia «más reciente» es la última que se hizo")
+        } catch {
+            r.expect(false, "Se guarda una copia por día y se borran las más antiguas", "\(error)")
+        }
+
+        let rs = fresh()
+        rs.data.userName = "Antes"
+        var restored = d
+        restored.onboarded = false
+        rs.restore(restored)
+        r.expect(rs.data.userName == d.userName && rs.data.habits.count == d.habits.count && rs.data.onboarded,
+                 "Restaurar una copia sustituye los datos (sin volver a la bienvenida)")
+        rs.performUndo()
+        r.equal(rs.data.userName, "Antes", "«Deshacer» tras restaurar recupera los datos anteriores")
+        r.expect(rs.localBackupDirectory == nil && rs.backupFolderURL == nil && !rs.backUpNow(),
+                 "En modo de prueba las copias no escriben en disco")
 
         s.data.appearance = .dark
         s.resetAll()

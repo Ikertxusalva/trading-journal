@@ -14,6 +14,8 @@ struct WorkoutHomeView: View {
     @State private var showWeight = false
     @State private var openSession: WorkoutSession?
     @State private var showReport = false
+    /// Entreno a punto de empezar mientras se pregunta por la versión suave.
+    @State private var pendingStart: PendingStart?
 
     private var todays: [WorkoutTemplate] {
         store.data.templates.filter { $0.weekdays.contains(Date().weekday) }
@@ -26,13 +28,8 @@ struct WorkoutHomeView: View {
                     WorkoutHero(onLibrary: { showLibrary = true },
                                 onWeight: { showWeight = true },
                                 onReport: { showReport = true })
-                    NextWorkoutCard(onStart: { t in
-                        if store.activeSession == nil { store.startWorkout(from: t) }
-                        showActive = true
-                    }, onRepeat: {
-                        store.repeatLastWorkout()
-                        showActive = true
-                    })
+                    NextWorkoutCard(onStart: { t in begin(.template(t)) },
+                                    onRepeat: { begin(.repeatLast) })
                     WeekSummaryCard { showReport = true }
                         .padding(.bottom, 8)
                     templatesSection
@@ -54,7 +51,44 @@ struct WorkoutHomeView: View {
             .navigationDestination(isPresented: $showLibrary) { ExerciseLibraryView() }
             .fullScreenCover(isPresented: $showActive) { ActiveWorkoutView() }
             .sheet(isPresented: $showReport) { WeekReportView() }
+            .confirmationDialog(lowReadinessTitle, isPresented: Binding(
+                get: { pendingStart != nil }, set: { if !$0 { pendingStart = nil } }),
+                titleVisibility: .visible, presenting: pendingStart) { start in
+                Button("Versión suave") { run(start, lighter: true) }
+                Button("Entrenar normal") { run(start, lighter: false) }
+                Button("Cancelar", role: .cancel) {}
+            } message: { _ in
+                Text("Has dormido o recuperado peor de lo habitual. La versión suave baja un 10 % el peso y quita una serie en los ejercicios que tienen más de dos.")
+            }
         }
+    }
+
+    // MARK: Empezar (con aviso de preparación baja)
+
+    enum PendingStart {
+        case template(WorkoutTemplate?)
+        case repeatLast
+    }
+
+    private var lowReadinessTitle: String {
+        store.lowReadinessToday().map { "Preparación baja hoy: \($0)" } ?? "Preparación baja hoy"
+    }
+
+    /// Si ya hay un entreno en curso lo abre; si la preparación de hoy es baja
+    /// pregunta antes si prefieres la versión suave.
+    private func begin(_ start: PendingStart) {
+        if store.activeSession != nil { showActive = true; return }
+        if store.lowReadinessToday() != nil { pendingStart = start; return }
+        run(start, lighter: false)
+    }
+
+    private func run(_ start: PendingStart, lighter: Bool) {
+        pendingStart = nil
+        switch start {
+        case .template(let t): store.startWorkout(from: t, lighter: lighter)
+        case .repeatLast: store.repeatLastWorkout(lighter: lighter)
+        }
+        showActive = store.activeSession != nil
     }
 
     private var header: some View {
@@ -112,13 +146,11 @@ struct WorkoutHomeView: View {
                 systemImage: "play.fill",
                 tint: Theme.workout
             ) {
-                if store.activeSession == nil { store.startWorkout(from: todays.first) }
-                showActive = true
+                begin(.template(todays.first))
             }
             if store.activeSession == nil, let last = store.data.sessions.max(by: { $0.start < $1.start }) {
                 SecondaryButton(title: "Repetir último: \(last.name)", systemImage: "arrow.counterclockwise") {
-                    store.repeatLastWorkout()
-                    showActive = true
+                    begin(.repeatLast)
                 }
             }
         }
@@ -137,10 +169,7 @@ struct WorkoutHomeView: View {
             } else {
                 ForEach(store.data.templates) { t in
                     TemplateCard(template: t,
-                                 onStart: {
-                                     if store.activeSession == nil { store.startWorkout(from: t) }
-                                     showActive = true
-                                 },
+                                 onStart: { begin(.template(t)) },
                                  onEdit: { editingTemplate = t })
                 }
             }

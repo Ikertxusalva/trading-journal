@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @EnvironmentObject var store: AppStore
@@ -57,12 +58,22 @@ struct SettingsView: View {
                 }
 
                 Section("Notificaciones") {
+                    Toggle("Recordar la revisión semanal", isOn: Binding(
+                        get: { store.data.weeklyReviewReminder },
+                        set: { on in
+                            store.data.weeklyReviewReminder = on
+                            if on { NotificationService.requestAuthorizationIfNeeded() }
+                            store.scheduleWeeklyReviewReminder()
+                        }))
+                        .accessibilityIdentifier("settings.weeklyReminder")
                     Button("Revisar permisos") { NotificationService.openSettings() }
                     Button("Reprogramar todos los avisos") {
                         store.rescheduleAllNotifications()
                         store.show("Avisos reprogramados", icon: "bell.badge.fill")
                     }
                 }
+
+                BackupSection()
 
                 Section {
                     if let url = exportURL {
@@ -80,7 +91,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Datos")
                 } footer: {
-                    Text("Todo se guarda solo en este iPhone. Life OS no usa cuentas ni servidores.")
+                    Text("Life OS no usa cuentas ni servidores: tus datos están en este iPhone y en la carpeta de copias que elijas.")
                 }
 
                 Section {
@@ -102,5 +113,96 @@ struct SettingsView: View {
                 Text("Se eliminarán eventos, recordatorios, hábitos, rutinas, retos y entrenos. No se puede deshacer.")
             }
         }
+    }
+}
+
+/// Copia automática en una carpeta (iCloud Drive) y restauración desde una copia.
+struct BackupSection: View {
+    @EnvironmentObject var store: AppStore
+    @AppStorage(Backup.Key.folderName) private var folderName = ""
+    @AppStorage(Backup.Key.lastFolderBackup) private var lastBackup: Double = 0
+    @AppStorage(Backup.Key.lastError) private var lastError = ""
+
+    private enum Picking { case folder, restore }
+    /// El modo va aparte de `showPicker`: al cerrarse el selector, SwiftUI pone el binding
+    /// a false antes de llamar a onCompletion, y entonces ya no sabríamos qué se eligió.
+    @State private var pickMode: Picking = .folder
+    @State private var showPicker = false
+    @State private var pendingRestore: AppData?
+    @State private var invalidFile = false
+
+    var body: some View {
+        Section {
+            if folderName.isEmpty {
+                Button { pick(.folder) } label: {
+                    Label("Elegir carpeta en iCloud Drive", systemImage: "icloud.and.arrow.up")
+                }
+                .accessibilityIdentifier("backup.chooseFolder")
+            } else {
+                LabeledContent {
+                    Text(lastBackup > 0 ? Date(timeIntervalSince1970: lastBackup).formatted(.relative(presentation: .named)) : "Aún no")
+                } label: {
+                    Label(folderName, systemImage: "folder")
+                }
+                if !lastError.isEmpty {
+                    Label(lastError, systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                }
+                Button {
+                    let ok = store.backUpNow()
+                    store.show(ok ? "Copia guardada en «\(folderName)»" : "No se pudo guardar la copia",
+                               icon: ok ? "checkmark.icloud.fill" : "exclamationmark.icloud.fill")
+                } label: {
+                    Label("Hacer copia ahora", systemImage: "arrow.clockwise.icloud")
+                }
+                Button { pick(.folder) } label: {
+                    Label("Cambiar de carpeta", systemImage: "folder.badge.gearshape")
+                }
+                Button("Dejar de copiar en esta carpeta", role: .destructive) { store.clearBackupFolder() }
+            }
+            Button { pick(.restore) } label: {
+                Label("Restaurar desde una copia…", systemImage: "clock.arrow.circlepath")
+            }
+        } header: {
+            Text("Copia de seguridad")
+        } footer: {
+            Text("Cada vez que sales de Life OS se guarda una copia en la carpeta elegida (la más reciente y una por día, hasta 14). "
+                 + "Elige una carpeta de iCloud Drive y tus datos sobrevivirán aunque borres la app o cambies de iPhone. "
+                 + "Además se guardan 7 copias en Archivos → En mi iPhone → Life OS → Copias.")
+        }
+        .fileImporter(isPresented: $showPicker,
+                      allowedContentTypes: pickMode == .folder ? [.folder] : [.json]) { result in
+            guard case .success(let url) = result else { return }
+            switch pickMode {
+            case .folder:
+                let ok = store.setBackupFolder(url)
+                store.show(ok ? "Copias en «\(url.lastPathComponent)»" : "No se pudo usar esa carpeta",
+                           icon: ok ? "checkmark.icloud.fill" : "exclamationmark.icloud.fill")
+            case .restore:
+                if let restored = store.readBackup(at: url) { pendingRestore = restored } else { invalidFile = true }
+            }
+        }
+        .confirmationDialog("¿Restaurar esta copia?",
+                            isPresented: Binding(get: { pendingRestore != nil }, set: { if !$0 { pendingRestore = nil } }),
+                            titleVisibility: .visible) {
+            Button("Restaurar") {
+                if let restored = pendingRestore { store.restore(restored) }
+                pendingRestore = nil
+            }
+        } message: {
+            if let d = pendingRestore {
+                Text("Sustituirá tus datos actuales por los de la copia (\(d.events.count) eventos, \(d.habits.count) hábitos, "
+                     + "\(d.sessions.count) entrenos). Tus datos actuales se guardan antes en Copias y puedes deshacerlo.")
+            }
+        }
+        .alert("Ese archivo no es una copia de Life OS", isPresented: $invalidFile) {
+            Button("Vale", role: .cancel) {}
+        }
+    }
+
+    private func pick(_ mode: Picking) {
+        pickMode = mode
+        showPicker = true
     }
 }

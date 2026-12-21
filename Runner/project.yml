@@ -27,11 +27,14 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: es
         UILaunchScreen: {}
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         CFBundleURLTypes:
           - CFBundleURLName: com.ritmo.planner
             CFBundleURLSchemes: [ritmo]
         NSHealthShareUsageDescription: "Life OS lee tu sueño, pasos, frecuencia cardiaca, VFC, calorías activas y peso para calcular tu preparación diaria y adaptar tus entrenos. Nada sale de tu iPhone."
+        NSHealthUpdateUsageDescription: "Life OS guarda en Salud los entrenos que terminas, para que cuenten en tus anillos de actividad y en tu historial."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ritmo.planner
@@ -41,7 +44,7 @@ targets:
         SWIFT_VERSION: "5.0"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1"
-        MARKETING_VERSION: "3.1"
+        MARKETING_VERSION: "3.2"
         CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_ENTITLEMENTS: Ritmo.entitlements
 
@@ -70,7 +73,7 @@ targets:
         DEVELOPMENT_TEAM: ""
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
-        MARKETING_VERSION: "3.1"
+        MARKETING_VERSION: "3.2"
         CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_ENTITLEMENTS: RitmoWidgets.entitlements
         SKIP_INSTALL: YES

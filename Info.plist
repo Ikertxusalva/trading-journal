@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>es</string>
+	<key>CFBundleDisplayName</key>
+	<string>Life OS</string>
+	<key>CFBundleShortVersionString</key>
+	<string>3.2</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -13,19 +19,19 @@
 			</array>
 		</dict>
 	</array>
-	<key>CFBundleDisplayName</key>
-	<string>Life OS</string>
-	<key>CFBundleShortVersionString</key>
-	<string>3.1</string>
-	<key>CFBundleDevelopmentRegion</key>
-	<string>es</string>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Life OS lee tu sueño, pasos, frecuencia cardiaca, VFC, calorías activas y peso para calcular tu preparación diaria y adaptar tus entrenos. Nada sale de tu iPhone.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>Life OS guarda en Salud los entrenos que terminas, para que cuenten en tus anillos de actividad y en tu historial.</string>
+	<key>UIBackgroundModes</key>
+	<array/>
+	<key>UIFileSharingEnabled</key>
+	<true/>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
 	</array>
-	<key>NSHealthShareUsageDescription</key>
-	<string>Life OS lee tu sueño, pasos, frecuencia cardiaca, VFC, calorías activas y peso para calcular tu preparación diaria y adaptar tus entrenos. Nada sale de tu iPhone.</string>
-	<key>UIBackgroundModes</key>
-	<array/>
 </dict>
 </plist>

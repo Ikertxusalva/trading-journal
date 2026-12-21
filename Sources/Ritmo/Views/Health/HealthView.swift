@@ -64,6 +64,7 @@ struct HealthBodyView: View {
                     grid(h, today)
                     sleepChart(h)
                     stepsChart(h)
+                    if store.data.healthLinked { workoutsToHealthCard }
                     footer(h)
                 } else {
                     connectCard
@@ -250,6 +251,33 @@ struct HealthBodyView: View {
         .padding(.top, 4)
     }
 
+    // MARK: Entrenos en Salud
+
+    private var workoutsToHealthCard: some View {
+        let pending = store.workoutsPendingHealth().count
+        let saved = store.data.sessions.filter { $0.savedToHealth == true }.count
+        return VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: Binding(
+                get: { store.data.saveWorkoutsToHealth },
+                set: { on in Task { error = await store.setSaveWorkoutsToHealth(on) } })) {
+                Label("Guardar entrenos en Salud", systemImage: "figure.strengthtraining.traditional")
+                    .font(.subheadline.weight(.semibold))
+            }
+            .tint(Theme.workout)
+            .accessibilityIdentifier("health.saveWorkouts")
+            Text(store.data.saveWorkoutsToHealth
+                 ? "Cada entreno que terminas se guarda como «Fuerza tradicional» y cuenta en tus anillos."
+                   + (saved > 0 ? (saved == 1 ? " 1 guardado." : " \(saved) guardados.") : "")
+                   + (pending > 0 ? (pending == 1 ? " 1 pendiente" : " \(pending) pendientes")
+                      + ": se reintenta al volver a abrir Salud." : "")
+                 : "Los entrenos solo se guardan en Life OS.")
+                .font(.caption)
+                .foregroundStyle(Theme.textSecondary)
+        }
+        .foregroundStyle(Theme.textPrimary)
+        .card()
+    }
+
     // MARK: Conectar
 
     private var connectCard: some View {
@@ -266,7 +294,7 @@ struct HealthBodyView: View {
             }
             Text("Conecta la app Salud")
                 .font(.system(size: 24, weight: .semibold)).tracking(-0.6)
-            Text("Life OS lee tu sueño, pasos, frecuencia cardiaca en reposo, variabilidad (VFC), calorías activas y peso para calcular tu preparación diaria y adaptar los entrenos. Solo lectura: nada sale de tu iPhone.")
+            Text("Life OS lee tu sueño, pasos, frecuencia cardiaca en reposo, variabilidad (VFC), calorías activas y peso para calcular tu preparación diaria y adaptar los entrenos. Si quieres, también guarda ahí tus entrenos. Nada sale de tu iPhone.")
                 .font(.subheadline)
                 .foregroundStyle(Theme.textSecondary)
             PrimaryButton(title: loading ? "Conectando…" : "Conectar con Salud", systemImage: "heart.text.square") {
