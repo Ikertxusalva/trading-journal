@@ -11,7 +11,7 @@ targets:
   RitmoApp:
     type: application
     platform: iOS
-    sources: [Stub.swift, Assets.xcassets]
+    sources: [Stub.swift, Shortcuts.swift, Assets.xcassets]
     scheme:
       testTargets: [RitmoUITests]
     dependencies:

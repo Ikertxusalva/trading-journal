@@ -102,6 +102,18 @@ struct RootView: View {
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.toast?.id)
         .sensoryFeedback(.selection, trigger: tab)
         .task { await runTour() }
+        // Siri y Atajos: abren una pestaña o el entreno en curso.
+        .onChange(of: store.requestedTab) { _, target in
+            guard let target else { return }
+            quickAdd = nil
+            tab = target
+            store.requestedTab = nil
+        }
+        .onChange(of: store.openActiveWorkout) { _, open in
+            guard open else { return }
+            if store.activeSession != nil { showActiveWorkout = true }
+            store.openActiveWorkout = false
+        }
         // Enlaces de los widgets: ritmo://home, ritmo://routines, ritmo://workout…
         .onOpenURL { url in
             guard url.scheme == "ritmo", let target = AppTab(rawValue: url.host ?? "") else { return }
