@@ -1571,6 +1571,9 @@ enum Diagnostics {
                  "Lo que se sube lleva la versión del formato y la de la app")
         r.equal(withApp.map(SyncService.digest), SyncService.payload(d).map(SyncService.digest),
                 "La versión de la app no cuenta como cambio de tus datos")
+        // B2 · La huella que guardaba la versión anterior (sin formatVersion ni appVersion) sigue valiendo.
+        r.equal(withApp.map(SyncService.digest), mainStyleDigest(d),
+                "La huella guardada por la versión anterior coincide con la de ahora")
 
         // Un archivo local de una versión más nueva se abre, y el original queda en Copias.
         let fm = FileManager.default
@@ -1584,6 +1587,16 @@ enum Diagnostics {
         r.expect(outcome.problem == nil && outcome.data?.userName == "Ana"
                  && outcome.keptOriginal.flatMap { try? Data(contentsOf: $0) } == newer,
                  "Un archivo de una versión más nueva se abre y el original queda en Copias")
+    }
+
+    /// Huella calculada como la versión anterior de la app (en `main` antes de A5):
+    /// sus datos no llevaban `formatVersion` ni `appVersion`.
+    static func mainStyleDigest(_ data: AppData) -> String? {
+        guard let raw = SyncService.payload(data),
+              var object = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any] else { return nil }
+        object.removeValue(forKey: AppData.formatVersionKey)
+        object.removeValue(forKey: SyncService.appVersionKey)
+        return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])).map(SyncService.digest)
     }
 
     /// `data` en JSON con otra versión del formato (y de la app que lo subió).
@@ -1801,6 +1814,17 @@ enum Diagnostics {
         await s4.syncNow()
         r.equal(s4.data.userName, "Editado al leer", "Una bajada no pisa lo editado mientras se leía la cuenta")
         r.equal(name(during.uploads.last), "Editado al leer", "Y esa edición se sube en la siguiente pasada")
+
+        // B2 · Tras actualizar desde la versión anterior, un cambio solo de Salud no cuenta
+        // como cambio tuyo: los cambios de otro iPhone se bajan en vez de pisarse.
+        let upgraded = FakeSyncTransport()
+        let s6 = syncedStore(upgraded)
+        s6.syncEnvironment?.ledger.digest = mainStyleDigest(s6.data)
+        s6.data.health = HealthSnapshot(days: [HealthDay(date: today, sleepMinutes: 420)])
+        upgraded.setRemote(other, stamp: "s1")
+        await s6.syncNow()
+        r.expect(upgraded.uploads.isEmpty && s6.data.userName == "Otro dispositivo",
+                 "Tras actualizar la app, un cambio de Salud no pisa los cambios de otro iPhone", s6.data.userName)
 
         // Sin cambios en ningún lado y la cuenta cambió: la bajada sí se aplica.
         let down = FakeSyncTransport()

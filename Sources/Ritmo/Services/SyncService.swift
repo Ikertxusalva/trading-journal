@@ -37,9 +37,11 @@ enum SyncService {
 
     // MARK: Datos ↔ JSON
 
-    /// Datos sobre lo subido que no son tus datos (no cuentan en la huella).
+    /// Datos sobre lo subido que no son tus datos (no cuentan en la huella). La versión
+    /// del formato tampoco: así la huella guardada por versiones anteriores (que no la
+    /// tenían) sigue valiendo y un cambio de Salud no cuenta como cambio tuyo.
     static let appVersionKey = "appVersion"
-    static let metaKeys: Set<String> = [appVersionKey]
+    static let metaKeys: Set<String> = [appVersionKey, AppData.formatVersionKey]
 
     /// Lo que se sube: tus datos sin lo propio del dispositivo, con claves ordenadas.
     /// Lleva la versión del formato y, si se indica, la versión de la app que lo subió
