@@ -84,25 +84,25 @@ enum SyncService {
 
     enum Decision: Equatable { case nothing, upload, download }
 
-    /// Qué hacer al comparar este dispositivo con la nube.
-    /// - knownStamp: la última versión de la nube que este dispositivo conoce (nil = nunca sincronizó).
+    /// Qué hacer al comparar este dispositivo con la cuenta.
+    /// - knownStamp: la última versión de la cuenta que este dispositivo conoce (nil = nunca sincronizó).
     /// - dirty: hay cambios aquí sin subir.
+    ///
+    /// Nunca se baja encima de cambios sin subir: si los dos lados cambiaron, se
+    /// suben los de aquí y la versión que había en tu cuenta se guarda en Copias
+    /// (y el otro dispositivo guarda la suya en sus Copias al recibir estos datos).
     static func decide(remoteStamp: String?, knownStamp: String?, dirty: Bool,
-                       localModified: Date?, remoteUpdated: Date?,
                        localItems: Int, remoteItems: Int) -> Decision {
         guard let remoteStamp else { return localItems > 0 || dirty ? .upload : .nothing }
         if knownStamp == nil {
             // Primera vez en este dispositivo: manda lo que ya hay en tu cuenta
             // (lo de este dispositivo se guarda antes en Copias). Solo se sube si
-            // la nube está vacía y aquí hay datos.
+            // la cuenta está vacía y aquí hay datos.
             return remoteItems == 0 && localItems > 0 ? .upload : .download
         }
         if remoteStamp == knownStamp { return dirty ? .upload : .nothing }
-        // La nube cambió desde otro dispositivo.
-        guard dirty else { return .download }
-        // Cambios en los dos lados: gana el más reciente.
-        if let l = localModified, let r = remoteUpdated, l > r { return .upload }
-        return .download
+        // La cuenta cambió desde otro dispositivo.
+        return dirty ? .upload : .download
     }
 
     // MARK: Red

@@ -159,6 +159,8 @@ final class AppStore: ObservableObject {
     var applyingRemote = false
     /// Con qué se sincroniza: Supabase en la app; nada en memoria (el diagnóstico pone una red simulada).
     var syncEnvironment: SyncEnvironment?
+    /// Se pidió sincronizar (o cambiaron los datos) durante una sincronización: se repite al terminar.
+    var syncAgain = false
 
     /// Estado de la sincronización con el Calendario y Recordatorios del iPhone.
     @Published var deviceSyncState = DeviceSyncState()

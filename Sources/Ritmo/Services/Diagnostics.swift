@@ -1234,12 +1234,9 @@ enum Diagnostics {
 
     private static func account(_ r: DiagnosticRecorder) {
         // Sincronización con la cuenta.
-        let t0 = Date(timeIntervalSince1970: 1_000), t1 = Date(timeIntervalSince1970: 2_000)
         typealias D = SyncService.Decision
-        func decide(_ remote: String?, _ known: String?, dirty: Bool, local: Date? = nil, remoteAt: Date? = nil,
-                    li: Int = 5, ri: Int = 5) -> D {
-            SyncService.decide(remoteStamp: remote, knownStamp: known, dirty: dirty, localModified: local,
-                               remoteUpdated: remoteAt, localItems: li, remoteItems: ri)
+        func decide(_ remote: String?, _ known: String?, dirty: Bool, li: Int = 5, ri: Int = 5) -> D {
+            SyncService.decide(remoteStamp: remote, knownStamp: known, dirty: dirty, localItems: li, remoteItems: ri)
         }
         r.equal(decide(nil, nil, dirty: false), D.upload, "Cuenta vacía y datos aquí → se suben")
         r.equal(decide(nil, nil, dirty: false, li: 0), D.nothing, "Cuenta vacía y nada aquí → no se hace nada")
@@ -1248,8 +1245,7 @@ enum Diagnostics {
         r.equal(decide("a", "a", dirty: false), D.nothing, "Sin cambios en ningún lado → nada")
         r.equal(decide("a", "a", dirty: true), D.upload, "Cambios solo aquí → se suben")
         r.equal(decide("b", "a", dirty: false), D.download, "Cambios solo en otro dispositivo → se bajan")
-        r.equal(decide("b", "a", dirty: true, local: t1, remoteAt: t0), D.upload, "Cambios en los dos: gana el más reciente (aquí)")
-        r.equal(decide("b", "a", dirty: true, local: t0, remoteAt: t1), D.download, "Cambios en los dos: gana el más reciente (la nube)")
+        r.equal(decide("b", "a", dirty: true), D.upload, "Cambios en los dos: no se baja encima de los de aquí (se suben)")
 
         var local = AppData()
         local.userName = "Ana"
@@ -1395,6 +1391,79 @@ enum Diagnostics {
 
     private static func syncChecks(_ r: DiagnosticRecorder) async {
         await ownRowChecks(r)
+        await concurrentEditChecks(r)
+    }
+
+    /// Almacén ya sincronizado con `fake` (versión «s0» con `name` en ambos lados).
+    static func syncedStore(_ fake: FakeSyncTransport, name: String = "Base") -> AppStore {
+        let s = syncStore(fake)
+        var base = AppData()
+        base.userName = name
+        base.habits = [Habit(name: "Leer")]
+        s.data = base
+        fake.setRemote(base, stamp: "s0")
+        let ledger = s.syncEnvironment!.ledger
+        ledger.user = syncUser
+        ledger.stamp = "s0"
+        ledger.digest = SyncService.payload(s.data).map(SyncService.digest)
+        ledger.dirty = false
+        return s
+    }
+
+    /// A3 · No perder cambios durante una sincronización.
+    private static func concurrentEditChecks(_ r: DiagnosticRecorder) async {
+        func name(_ payload: Data?) -> String? {
+            payload.flatMap { SyncService.merged(remote: $0, keepingDeviceFieldsOf: AppData()) }?.userName
+        }
+
+        // Editar durante la subida.
+        let up = FakeSyncTransport()
+        let s1 = syncedStore(up)
+        s1.data.userName = "Editado antes"
+        up.duringUpload = { s1.data.userName = "Editado durante la subida" }
+        await s1.syncNow()
+        r.equal(up.uploads.count, 2, "Si editas durante la subida se vuelve a subir")
+        r.equal(name(up.uploads.last), "Editado durante la subida", "Lo editado durante la subida llega a tu cuenta")
+        r.expect(s1.syncEnvironment?.ledger.dirty == false
+                 && s1.syncEnvironment?.ledger.digest == SyncService.payload(s1.data).map(SyncService.digest),
+                 "Solo se marca como subido cuando lo subido coincide con lo que hay")
+        r.equal(s1.data.userName, "Editado durante la subida", "La edición no se pierde en el iPhone")
+
+        // Una petición de sincronizar mientras ya hay una en marcha no se pierde.
+        let retry = FakeSyncTransport()
+        let s2 = syncedStore(retry)
+        retry.duringFetch = { await s2.syncNow() }
+        await s2.syncNow()
+        r.equal(retry.fetches, 2, "El reintento pedido durante una sincronización se hace al terminar")
+
+        // Bajada con cambios locales pendientes: tu cuenta cambió en otro dispositivo
+        // y aquí hay cambios sin subir.
+        let conflict = FakeSyncTransport()
+        let s3 = syncedStore(conflict)
+        s3.data.userName = "Cambio sin subir"
+        var other = AppData()
+        other.userName = "Otro dispositivo"
+        conflict.setRemote(other, stamp: "s1")
+        await s3.syncNow()
+        r.equal(s3.data.userName, "Cambio sin subir", "No se baja nada encima de cambios sin subir")
+        r.equal(name(conflict.uploads.last), "Cambio sin subir", "Los cambios pendientes se suben")
+
+        // Editar mientras se lee tu cuenta, cuando tocaba bajar: no se pisa la edición.
+        let during = FakeSyncTransport()
+        let s4 = syncedStore(during)
+        during.setRemote(other, stamp: "s1")
+        during.duringFetch = { s4.data.userName = "Editado al leer" }
+        await s4.syncNow()
+        r.equal(s4.data.userName, "Editado al leer", "Una bajada no pisa lo editado mientras se leía la cuenta")
+        r.equal(name(during.uploads.last), "Editado al leer", "Y esa edición se sube en la siguiente pasada")
+
+        // Sin cambios en ningún lado y la cuenta cambió: la bajada sí se aplica.
+        let down = FakeSyncTransport()
+        let s5 = syncedStore(down)
+        down.setRemote(other, stamp: "s1")
+        await s5.syncNow()
+        r.expect(s5.data.userName == "Otro dispositivo" && down.uploads.isEmpty,
+                 "Sin cambios aquí, los de otro dispositivo se bajan", s5.data.userName)
     }
 
     /// A2 · Las lecturas piden solo tu fila y rechazan cualquier fila de otro usuario.
@@ -1511,4 +1580,36 @@ final class DiagnosticURLProtocol: URLProtocol {
     }
 
     override func stopLoading() {}
+}
+
+/// Cuenta simulada en memoria para probar `syncNow` paso a paso. Los ganchos
+/// `duringFetch` y `duringUpload` se ejecutan una vez, mientras «la red» responde.
+@MainActor
+final class FakeSyncTransport: SyncTransport {
+    var remote: SyncService.Remote?
+    private(set) var uploads: [Data] = []
+    private(set) var fetches = 0
+    var duringFetch: (() async -> Void)?
+    var duringUpload: (() async -> Void)?
+    private var counter = 0
+
+    func setRemote(_ data: AppData, stamp: String) {
+        remote = SyncService.payload(data).map { SyncService.Remote(payload: $0, stamp: stamp, updatedAt: Date()) }
+    }
+
+    func fetch(userID: String, token: String) async throws -> SyncService.Remote? {
+        fetches += 1
+        let answer = remote
+        if let hook = duringFetch { duringFetch = nil; await hook() }
+        return answer
+    }
+
+    func upload(_ payload: Data, userID: String, device: String, token: String) async throws -> String {
+        uploads.append(payload)
+        if let hook = duringUpload { duringUpload = nil; await hook() }
+        counter += 1
+        let stamp = "subida-\(counter)"
+        remote = SyncService.Remote(payload: payload, stamp: stamp, updatedAt: Date())
+        return stamp
+    }
 }

@@ -150,12 +150,36 @@ extension AppStore {
     }
 
     /// Compara con la cuenta y sube o baja lo que toque.
+    ///
+    /// Si ya hay una sincronización en marcha no se descarta la petición: se apunta
+    /// y se hace otra pasada al terminar. También se repite si tus datos cambiaron
+    /// mientras se subían o bajaban (hasta `maxSyncPasses` seguidas; si sigues
+    /// editando, el siguiente cambio vuelve a programarla).
     func syncNow() async {
-        guard let env = syncEnvironment, canSync, !syncState.running else { return }
-        let ledger = env.ledger
+        guard let env = syncEnvironment, canSync else { return }
+        guard !syncState.running else {
+            syncAgain = true
+            return
+        }
         syncState.running = true
         defer { syncState.running = false }
-        guard let account = await env.account() else { return }
+        var passes = 0
+        repeat {
+            syncAgain = false
+            passes += 1
+            guard await syncPass(env) else { return }
+        } while syncAgain && passes < Self.maxSyncPasses && canSync
+    }
+
+    static let maxSyncPasses = 4
+
+    /// Huella de tus datos tal como están ahora (lo que se subiría).
+    private var currentSyncDigest: String? { SyncService.payload(data).map(SyncService.digest) }
+
+    /// Una pasada: lee la cuenta, decide y sube o baja. Devuelve false si falló.
+    private func syncPass(_ env: SyncEnvironment) async -> Bool {
+        let ledger = env.ledger
+        guard let account = await env.account() else { return false }
         do {
             if ledger.user != account.userID {
                 // Otra cuenta (o la primera vez): se empieza de cero.
@@ -163,6 +187,8 @@ extension AppStore {
                 ledger.digest = nil
                 ledger.user = account.userID
             }
+            // Foto de lo que hay ahora. Todo lo que se decida y suba es esta foto;
+            // lo que cambie mientras tanto se detecta al final comparando huellas.
             guard let payload = SyncService.payload(data) else { throw SyncService.SyncError.invalidResponse }
             let digest = SyncService.digest(payload)
             var dirty = ledger.dirty
@@ -175,21 +201,38 @@ extension AppStore {
             let remoteData = remote.flatMap { SyncService.merged(remote: $0.payload, keepingDeviceFieldsOf: data) }
             let decision = SyncService.decide(
                 remoteStamp: remote?.stamp, knownStamp: ledger.stamp, dirty: dirty,
-                localModified: ledger.localModified, remoteUpdated: remote?.updatedAt,
                 localItems: Backup.itemCount(data), remoteItems: remoteData.map(Backup.itemCount) ?? 0)
 
             switch decision {
             case .upload:
+                if let remote, ledger.stamp != nil, remote.stamp != ledger.stamp {
+                    // Tu cuenta cambió desde otro dispositivo y aquí hay cambios sin subir:
+                    // ganan los de aquí, pero la versión de tu cuenta se guarda en Copias.
+                    keepReplacedAccountCopy(remote.payload)
+                }
                 let stamp = try await env.transport.upload(payload, userID: account.userID,
                                                            device: env.device, token: account.accessToken)
                 ledger.stamp = stamp
                 ledger.digest = digest
-                ledger.dirty = false
+                // Solo cuenta como subido si lo subido es lo que hay ahora.
+                if currentSyncDigest == digest {
+                    ledger.dirty = false
+                } else {
+                    ledger.dirty = true
+                    syncAgain = true
+                }
             case .download:
                 guard let remote, let remoteData else { throw SyncService.SyncError.invalidResponse }
+                // Nunca se baja encima de cambios hechos mientras se leía la cuenta:
+                // se repite la pasada y esos cambios cuentan como pendientes.
+                guard currentSyncDigest == digest else {
+                    ledger.dirty = true
+                    syncAgain = true
+                    break
+                }
                 applyRemote(remoteData)
                 ledger.stamp = remote.stamp
-                ledger.digest = SyncService.payload(data).map(SyncService.digest)
+                ledger.digest = currentSyncDigest
                 ledger.dirty = false
             case .nothing:
                 if let remote { ledger.stamp = remote.stamp }
@@ -198,9 +241,20 @@ extension AppStore {
             ledger.lastSync = now
             syncState.lastSync = now
             syncState.error = nil
+            return true
         } catch {
             syncState.error = (error as? LocalizedError)?.errorDescription ?? "Sin conexión. Se reintentará."
+            return false
         }
+    }
+
+    static let replacedAccountCopyName = "LifeOS-cuenta-sustituida.json"
+
+    /// Guarda en Copias la versión de tu cuenta que se va a sustituir.
+    private func keepReplacedAccountCopy(_ payload: Data) {
+        guard let local = localBackupDirectory else { return }
+        try? FileManager.default.createDirectory(at: local, withIntermediateDirectories: true)
+        try? payload.write(to: local.appendingPathComponent(Self.replacedAccountCopyName), options: .atomic)
     }
 
     /// Sustituye tus datos por los de la nube, guardando antes los de aquí en Copias.

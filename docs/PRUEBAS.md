@@ -19,7 +19,7 @@ Más de 100 comprobaciones de lo que hace la app por dentro:
 | DetoxM | totales, productividad, cambiar la categoría de una app, desconexiones |
 | Widgets | mismos números que Inicio, agenda en orden, día nuevo a medianoche, marcar hábitos desde el widget y que llegue a la app, App Group con otro nombre (Sideloadly) |
 | Datos | guardar y volver a leer, archivos antiguos o de versiones nuevas, copia de seguridad, borrar todo |
-| Sincronización | con una red simulada: solo se lee tu fila de la cuenta y se rechaza la de otro usuario |
+| Sincronización | con una red simulada: solo se lee tu fila de la cuenta y se rechaza la de otro usuario; editar durante una subida, bajada con cambios sin subir, reintentos |
 
 Se ejecutan:
 
