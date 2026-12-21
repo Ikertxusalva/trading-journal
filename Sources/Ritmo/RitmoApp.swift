@@ -24,7 +24,7 @@ struct RitmoApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            LaunchFlowView()
                 .environmentObject(store)
                 .preferredColorScheme(store.data.appearance.colorScheme)
                 .tint(Theme.inverse)

@@ -23,6 +23,8 @@ struct SettingsView: View {
                     .padding(.vertical, 4)
                 }
 
+                AccountSection()
+
                 Section("Apariencia") {
                     Picker("Tema", selection: $store.data.appearance) {
                         ForEach(Appearance.allCases) { Text($0.title).tag($0) }
@@ -91,7 +93,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Datos")
                 } footer: {
-                    Text("Life OS no usa cuentas ni servidores: tus datos están en este iPhone y en la carpeta de copias que elijas.")
+                    Text("Tus datos están en este iPhone y en la carpeta de copias que elijas; la cuenta solo sirve para identificarte.")
                 }
 
                 Section {
@@ -204,5 +206,37 @@ struct BackupSection: View {
     private func pick(_ mode: Picking) {
         pickMode = mode
         showPicker = true
+    }
+}
+
+/// Cuenta de Life OS: con qué has entrado y cerrar sesión.
+struct AccountSection: View {
+    @ObservedObject private var auth = AuthService.shared
+    @State private var confirmSignOut = false
+
+    var body: some View {
+        Section {
+            if let account = auth.account {
+                LabeledContent("Sesión iniciada", value: account.email ?? (account.provider == "apple" ? "Apple" : "Cuenta"))
+                LabeledContent("Método", value: account.provider == "apple" ? "Apple" : "Correo")
+                Button("Cerrar sesión", role: .destructive) { confirmSignOut = true }
+                    .confirmationDialog("¿Cerrar sesión?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+                        Button("Cerrar sesión", role: .destructive) { auth.signOut() }
+                    } message: {
+                        Text("Tus datos se quedan en este iPhone.")
+                    }
+            } else {
+                Button {
+                    auth.signOut() // vuelve a mostrar la pantalla de acceso
+                } label: {
+                    Label("Iniciar sesión o crear cuenta", systemImage: "person.crop.circle.badge.plus")
+                }
+            }
+        } header: {
+            Text("Cuenta")
+        } footer: {
+            Text(auth.isSignedIn ? "Tu cuenta te identifica en Life OS. Tus datos siguen en este iPhone y en tu copia de seguridad."
+                                 : "Entra con Apple o con tu correo para tener tu cuenta de Life OS.")
+        }
     }
 }
