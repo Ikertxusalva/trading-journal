@@ -55,7 +55,7 @@ enum NotificationService {
 
     static func schedule(event: CalendarEvent) {
         cancel(id: event.id)
-        guard let minutes = event.alertMinutes, !event.allDay else { return }
+        guard event.externalKey == nil, let minutes = event.alertMinutes, !event.allDay else { return }
         requestAuthorizationIfNeeded()
         let fire = event.start.addingTimeInterval(TimeInterval(-minutes * 60))
         guard fire > Date() else { return }
@@ -67,7 +67,7 @@ enum NotificationService {
 
     static func schedule(reminder: ReminderItem) {
         cancel(id: reminder.id)
-        guard reminder.hasAlarm, !reminder.isDone, let due = reminder.dueDate, due > Date() else { return }
+        guard reminder.externalKey == nil, reminder.hasAlarm, !reminder.isDone, let due = reminder.dueDate, due > Date() else { return }
         requestAuthorizationIfNeeded()
         let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: due)
         add(id: reminder.id.uuidString, title: "Recordatorio", body: reminder.title,

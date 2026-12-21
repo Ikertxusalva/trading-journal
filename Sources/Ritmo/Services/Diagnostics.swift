@@ -64,7 +64,7 @@ enum Diagnostics {
             ("Hábitos", habits), ("Rutinas", routines), ("Retos", challenges), ("Entreno", workouts),
             ("Ejercicios propios", customExercises),
             ("Salud", health), ("DetoxM", detox), ("Widgets", widgets), ("Semana", weekly), ("Datos", dataChecks), ("Cuenta", account),
-            ("En directo", liveActivities),
+            ("En directo", liveActivities), ("iPhone", deviceSync),
         ]
         for (name, suite) in suites {
             r.section = name
@@ -998,6 +998,96 @@ enum Diagnostics {
         r.equal(s.nextWeightAdvice(for: id)?.weight, 57.5, "Si cumpliste las reps, la próxima vez propone subir")
         s.data.templates[0].exercises[0].reps = 12
         r.equal(s.nextWeightAdvice(for: id)?.weight, 55, "Si no llegaste a las reps, propone mantener el peso")
+    }
+
+    // MARK: Calendario y Recordatorios del iPhone
+
+    private static func deviceSync(_ r: DiagnosticRecorder) {
+        typealias S = DeviceSync
+        let a = UUID(), b = UUID(), c = UUID()
+        func app(_ id: UUID, _ fp: String, key: String? = nil, exportable: Bool = true) -> S.AppItem {
+            S.AppItem(id: id, key: key, fp: fp, exportable: exportable)
+        }
+        func ext(_ id: String, _ fp: String, readOnly: Bool = false) -> S.ExtItem {
+            S.ExtItem(id: id, key: "k-" + id, fp: fp, readOnly: readOnly)
+        }
+        let gone: (String) -> Bool = { _ in false }
+
+        var p = S.plan(app: [app(a, "x")], ext: [ext("e1", "x")], links: [a: .init(ext: "e1", fp: "x")], extExists: gone)
+        r.expect(p.steps.isEmpty, "Sin cambios, no se toca nada")
+
+        p = S.plan(app: [app(a, "nuevo")], ext: [ext("e1", "x")], links: [a: .init(ext: "e1", fp: "x")], extExists: gone)
+        r.equal(p.steps, [.push(app: a, ext: "e1")], "Un cambio en la app se lleva al iPhone")
+        r.equal(p.links[a]?.fp, "nuevo", "Tras subirlo, el enlace recuerda la versión nueva")
+
+        p = S.plan(app: [app(a, "x")], ext: [ext("e1", "iphone")], links: [a: .init(ext: "e1", fp: "x")], extExists: gone)
+        r.equal(p.steps, [.pull(app: a, ext: "e1")], "Un cambio en el iPhone se trae a la app")
+
+        p = S.plan(app: [app(a, "app")], ext: [ext("e1", "iphone")], links: [a: .init(ext: "e1", fp: "x")], extExists: gone)
+        r.equal(p.steps, [.pull(app: a, ext: "e1")], "Si cambia en los dos sitios, gana el iPhone")
+
+        p = S.plan(app: [app(a, "app")], ext: [ext("e1", "x", readOnly: true)], links: [a: .init(ext: "e1", fp: "x")], extExists: gone)
+        r.equal(p.steps, [.pull(app: a, ext: "e1")], "En calendarios de solo lectura no se escribe")
+
+        p = S.plan(app: [], ext: [ext("e1", "x")], links: [a: .init(ext: "e1", fp: "x")], extExists: gone)
+        r.equal(p.steps, [.deleteExt("e1")], "Borrar en la app lo borra en el iPhone")
+
+        p = S.plan(app: [app(a, "x")], ext: [], links: [a: .init(ext: "e1", fp: "x")], extExists: gone)
+        r.equal(p.steps, [.deleteApp(a)], "Borrar en el iPhone lo borra en la app")
+
+        p = S.plan(app: [app(a, "x")], ext: [], links: [a: .init(ext: "e1", fp: "x")], extExists: { _ in true })
+        r.expect(p.steps.isEmpty && p.links[a] != nil, "Lo que sigue en el iPhone fuera de las fechas leídas no se borra")
+
+        p = S.plan(app: [app(b, "y")], ext: [ext("e2", "z")], links: [:], extExists: gone)
+        r.equal(Set(p.steps), [.importNew(ext: "e2"), .exportNew(app: b)], "Lo nuevo de cada lado se crea en el otro")
+
+        p = S.plan(app: [app(b, "y", exportable: false)], ext: [], links: [:], extExists: gone)
+        r.expect(p.steps.isEmpty, "Los recordatorios ya hechos no se suben")
+
+        p = S.plan(app: [app(c, "z", key: "k-e3")], ext: [ext("e3", "z")], links: [:], extExists: gone)
+        r.expect(p.steps.isEmpty && p.links[c]?.ext == "e3",
+                 "Un elemento que ya llegó desde otro dispositivo se enlaza, no se duplica")
+
+        let many = (0..<12).map { i in (UUID(), "e\(i)") }
+        let links = Dictionary(uniqueKeysWithValues: many.map { ($0.0, S.Link(ext: $0.1, fp: "x")) })
+        p = S.plan(app: [], ext: many.map { ext($0.1, "x") }, links: links, extExists: gone)
+        r.expect(!p.steps.contains { if case .deleteExt = $0 { return true }; return false } && p.skippedDeletes == 12,
+                 "Si desaparecen muchos de golpe de la app, no se borran del iPhone")
+
+        // Los campos van y vuelven sin cambiar (si no, se sincronizaría sin parar).
+        let start = Calendar.app.date(bySettingHour: 10, minute: 0, second: 0, of: Date())!
+        var ev = CalendarEvent(title: "Dentista", start: start, end: start.addingTimeInterval(3600), notes: "Llevar informe")
+        var back = CalendarEvent(title: "", start: Date(), end: Date())
+        S.EventFields(ev).apply(to: &back)
+        r.equal(S.EventFields(back).fp, S.EventFields(ev).fp, "Un evento con hora se copia igual en los dos sentidos")
+        ev.allDay = true
+        let ekStyle = S.EventFields(title: "Dentista", notes: "Llevar informe", allDay: true, start: start.startOfDay,
+                                    end: start.startOfDay.addingTimeInterval(86399), alertMinutes: 10)
+        ev.start = start.startOfDay; ev.end = start.startOfDay.adding(days: 1)
+        r.equal(S.EventFields(ev).fp, ekStyle.fp, "Un evento de día completo es el mismo aunque el iPhone lo acabe a las 23:59")
+
+        let now = Calendar.app.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
+        let cases: [ReminderItem] = [
+            ReminderItem(title: "Bandeja"),
+            ReminderItem(title: "Mañana", bucket: .tomorrow, dueDate: now.adding(days: 1).startOfDay),
+            ReminderItem(title: "Con hora", bucket: .scheduled, dueDate: now.adding(days: 3), hasAlarm: true),
+            ReminderItem(title: "Hecho", bucket: .today, dueDate: now.startOfDay, isDone: true, priority: true),
+        ]
+        for item in cases {
+            var copy = ReminderItem(title: "")
+            S.ReminderFields(item, today: now).apply(to: &copy, now: now)
+            r.equal(S.ReminderFields(copy, today: now).fp, S.ReminderFields(item, today: now).fp,
+                    "El recordatorio «\(item.title)» se copia igual en los dos sentidos")
+            r.equal(copy.bucket, item.bucket, "El recordatorio «\(item.title)» queda en su sitio")
+        }
+        r.equal(S.ReminderFields(ReminderItem(title: "Hoy", bucket: .today), today: now).due, .day(now.startOfDay),
+                "Un recordatorio de Hoy sin fecha sale hoy en el iPhone")
+
+        let s = fresh()
+        s.data.reminders = [ReminderItem(title: "Hoy", bucket: .today)]
+        s.prepareRemindersForDeviceSync(now: now)
+        r.equal(s.data.reminders[0].dueDate, now.startOfDay, "Antes de sincronizar, «Hoy» se fecha hoy")
+        r.equal(s.deviceSyncAppReminders(now: now).first?.exportable, true, "Los recordatorios pendientes se suben")
     }
 
     // MARK: En directo

@@ -127,6 +127,9 @@ final class AppStore: ObservableObject {
         didSet {
             scheduleSave()
             noteLocalChangeForSync()
+            if oldValue.events != data.events || oldValue.reminders != data.reminders {
+                noteLocalChangeForDevice()
+            }
         }
     }
     /// Sesión de entrenamiento en curso (se guarda también para sobrevivir a un cierre).
@@ -152,6 +155,12 @@ final class AppStore: ObservableObject {
     var syncTask: Task<Void, Never>?
     /// true mientras se aplican datos bajados de la nube (no cuentan como cambios).
     var applyingRemote = false
+
+    /// Estado de la sincronización con el Calendario y Recordatorios del iPhone.
+    @Published var deviceSyncState = DeviceSyncState()
+    var deviceSyncTask: Task<Void, Never>?
+    /// true mientras se aplican cambios traídos del iPhone.
+    var applyingDevice = false
 
     /// El almacén de la app: lo comparten la interfaz y las órdenes de Siri.
     static let live = AppStore()
@@ -324,6 +333,8 @@ final class AppStore: ObservableObject {
     }
 
     func resetAll() {
+        // Borrar tus datos de la app no borra nada en el Calendario ni Recordatorios del iPhone.
+        forgetDeviceLinks()
         let appearance = data.appearance
         data = AppData()
         data.appearance = appearance
