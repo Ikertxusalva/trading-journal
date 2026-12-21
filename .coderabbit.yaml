@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: es-ES
+reviews:
+  profile: chill
+  auto_review:
+    enabled: true
+    drafts: false
+    # Revisar también las PR apiladas (que apuntan a otra rama, no solo a main).
+    base_branches:
+      - ".*"
+  path_filters:
+    - "!Runner/Generated-*.plist"
+    - "!**/*.xcodeproj/**"

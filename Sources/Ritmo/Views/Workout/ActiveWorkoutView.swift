@@ -53,6 +53,9 @@ struct ActiveWorkoutView: View {
                 store.discardWorkout()
                 dismiss()
             }
+            Button("Seguir entrenando", role: .cancel) {}
+        } message: {
+            Text("Se borrará el entreno en curso y no se guardará nada.")
         }
         .sensoryFeedback(.success, trigger: setsDone)
     }
