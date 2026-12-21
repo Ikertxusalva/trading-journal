@@ -25,7 +25,7 @@ struct Insight: Identifiable, Hashable {
 
 extension AppStore {
     /// Días mínimos en cada grupo para sacar una conclusión.
-    static let insightMinDays = 4
+    nonisolated static let insightMinDays = 4
 
     /// Relaciones encontradas en los últimos `days` días, de más a menos clara.
     func insights(now: Date = Date(), days: Int = 30) -> [Insight] {

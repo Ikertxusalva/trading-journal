@@ -132,6 +132,13 @@ final class AppStore: ObservableObject {
     }
 
     @Published var toast: Toast?
+    /// Pestaña que debe abrirse (la piden Siri y los Atajos).
+    @Published var requestedTab: AppTab?
+    /// Abrir a pantalla completa el entreno en curso (lo pide Siri).
+    @Published var openActiveWorkout = false
+
+    /// El almacén de la app: lo comparten la interfaz y las órdenes de Siri.
+    static let live = AppStore()
     private var toastTask: Task<Void, Never>?
 
     /// Dónde se guardan los datos. `.memory` no lee ni escribe en disco

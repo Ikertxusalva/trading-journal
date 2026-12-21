@@ -18,7 +18,7 @@ struct RitmoApp: App {
             UIView.setAnimationsEnabled(false)
             _store = StateObject(wrappedValue: AppStore.forUITests())
         } else {
-            _store = StateObject(wrappedValue: AppStore())
+            _store = StateObject(wrappedValue: AppStore.live)
         }
     }
 
@@ -41,6 +41,8 @@ struct RitmoApp: App {
                 store.applyWidgetActions()
                 store.rollOverReminders()
                 store.publishWidgets()
+                // Siri aprende los nombres de tus hábitos y rutinas.
+                AppStore.updateShortcutParameters()
             }
         }
     }

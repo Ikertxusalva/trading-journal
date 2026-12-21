@@ -792,6 +792,29 @@ enum Diagnostics {
         r.expect(demo.insights().contains { $0.kind == .habitSleep && $0.text.contains("Meditar") },
                  "Los datos de ejemplo muestran una relación (meditar → dormir más)",
                  "Se obtuvo \(demo.insights().map(\.text))")
+        // Siri y Atajos.
+        let siri = fresh()
+        let read = Habit(name: "Leer")
+        let water = Habit(name: "Agua", kind: .count, target: 8)
+        siri.data.habits = [read, water]
+        r.expect(siri.completeHabitFromShortcut(id: read.id)?.hasPrefix("Hecho: «Leer»") == true, "Siri marca un hábito como hecho")
+        r.equal(siri.habitValue(siri.data.habits[0], on: Date()), 1, "El hábito queda hecho hoy")
+        r.expect(siri.completeHabitFromShortcut(id: read.id)?.contains("ya estaba hecho") == true,
+                 "Marcarlo otra vez con Siri no lo desmarca")
+        r.equal(siri.habitValue(siri.data.habits[0], on: Date()), 1, "Sigue hecho tras repetir la orden")
+        r.equal(siri.completeHabitFromShortcut(id: water.id), "Apuntado: «Agua» 1 de 8.", "En un contador, Siri suma uno")
+        r.equal(siri.completeHabitFromShortcut(id: UUID()), nil, "Un hábito que no existe no se marca")
+        let plan = WorkoutTemplate(name: "Torso", exercises: [])
+        siri.data.templates = [plan]
+        r.equal(siri.startWorkoutFromShortcut(templateID: plan.id), "Empieza «Torso». ¡A por ello!", "Siri empieza la rutina elegida")
+        r.expect(siri.activeSession?.name == "Torso" && siri.requestedTab == .workout, "Se abre Entreno con el entreno en curso")
+        r.equal(siri.startWorkoutFromShortcut(templateID: nil), "Ya tienes «Torso» en curso.", "Con un entreno en curso no empieza otro")
+        r.expect(siri.sleepSummaryText().hasPrefix("No tengo datos"), "Sin Salud, Siri lo dice en vez de inventar")
+        siri.loadDemoHealth()
+        r.expect(siri.sleepSummaryText().hasPrefix("Anoche dormiste") && siri.sleepSummaryText().contains("Preparación"),
+                 "Siri resume tu sueño y tu preparación", siri.sleepSummaryText())
+        r.expect(!siri.daySummaryText().isEmpty, "Siri resume lo que te queda hoy")
+
         r.expect(AppStore.compare([(true, 1), (true, 1), (true, 1), (true, 1), (false, 0), (false, 0), (false, 0)]) == nil,
                  "Hacen falta al menos 4 días en cada grupo")
 
