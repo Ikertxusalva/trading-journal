@@ -83,7 +83,7 @@ struct Habit: Identifiable, Codable, Hashable {
     /// Días de la semana activos (1 = domingo … 7 = sábado, como `Calendar`).
     var weekdays: Set<Int> = Set(1...7)
     /// Progreso por día, clave "yyyy-MM-dd".
-    var log: [String: Int] = [:]
+    @LossyDictionary var log: [String: Int] = [:]
     var createdAt = Date()
     var reminderTime: Date? = nil
 }
@@ -96,10 +96,10 @@ struct DailyRoutine: Identifiable, Codable, Hashable {
     var colorIndex = 0
     var time: Date
     var weekdays: Set<Int> = Set(1...7)
-    var steps: [RoutineStep] = []
+    @LossyList var steps: [RoutineStep] = []
     var isActive = true
     /// Pasos completados por día.
-    var log: [String: Set<UUID>] = [:]
+    @LossyDictionary var log: [String: Set<UUID>] = [:]
     var notify = true
 }
 
@@ -154,7 +154,7 @@ struct Challenge: Identifiable, Codable, Hashable {
     var rules: [String]
     var startDate: Date
     /// Días marcados como cumplidos (clave "yyyy-MM-dd").
-    var completedDays: Set<String> = []
+    @LossySet var completedDays: Set<String> = []
     var failed = false
 
     var endDate: Date {
@@ -261,7 +261,7 @@ struct WorkoutTemplate: Identifiable, Codable, Hashable {
     var id = UUID()
     var name: String
     var emoji: String = "💪"
-    var exercises: [PlannedExercise] = []
+    @LossyList var exercises: [PlannedExercise] = []
     /// Días de la semana en que toca (1 = domingo … 7 = sábado).
     var weekdays: Set<Int> = []
     var notes = ""
@@ -279,7 +279,7 @@ struct SetLog: Identifiable, Codable, Hashable {
 struct ExerciseLog: Identifiable, Codable, Hashable {
     var id = UUID()
     var exerciseID: String
-    var sets: [SetLog]
+    @LossyList var sets: [SetLog]
     var restSeconds: Int = 90
     var note = ""
 }
@@ -290,7 +290,7 @@ struct WorkoutSession: Identifiable, Codable, Hashable {
     var name: String
     var start: Date
     var end: Date?
-    var exercises: [ExerciseLog]
+    @LossyList var exercises: [ExerciseLog]
     var rating: Int? = nil
     /// Copia en la app Salud: nil = no se pidió, false = pendiente, true = guardado.
     var savedToHealth: Bool? = nil

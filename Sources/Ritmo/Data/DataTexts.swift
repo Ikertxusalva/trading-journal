@@ -184,7 +184,8 @@ enum DataTexts {
         case "appCategories": ("categoría de app", "categorías de apps")
         case "detoxSessions": ("desconexión", "desconexiones")
         case "weeks": ("revisión semanal", "revisiones semanales")
-        default: (key, key)
+        case "health": ("dato de Salud", "datos de Salud")
+        default: ("ajuste", "ajustes")
         }
         return count(n, one, many)
     }

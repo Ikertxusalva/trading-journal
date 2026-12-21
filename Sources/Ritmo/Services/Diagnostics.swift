@@ -1427,6 +1427,7 @@ enum Diagnostics {
         let brokenDay = jsonBreaking(base, field: "days", key: DayKey.of(today), set: "water", to: "mucha")
         r.equal(AppData.decodeReporting(brokenDay).map { ($0.0.days.count, $0.1.total) }.map { "\($0.0)/\($0.1)" }, "1/1",
                 "En los diccionarios (días, semanas…) también se descarta solo el ilegible")
+        nestedLossyChecks(r)
         r.equal(DataTexts.droppedItems(1), "No se pudo abrir 1 elemento. El resto de tus datos está bien.", "El aviso va en singular con 1")
         recoveryTextChecks(r)
         r.expect(DataTexts.droppedItems(3).hasPrefix("No se pudieron abrir 3 elementos"), "Y en plural con varios")
@@ -1505,6 +1506,54 @@ enum Diagnostics {
         r.expect(partial.keptOriginal.flatMap { try? Data(contentsOf: $0) } == broken,
                  "Antes de reescribirlo se guarda el original en Copias")
         r.expect(!AppStore.startingData(for: partial).seed, "Y no se siembran datos de ejemplo")
+    }
+
+    /// I4 · Un dato ilegible dentro de un elemento no se lleva el elemento entero,
+    /// y los campos sueltos ilegibles se apuntan.
+    private static func nestedLossyChecks(_ r: DiagnosticRecorder) {
+        func decode(_ json: String) -> (AppData, DecodeLog)? { AppData.decodeReporting(Data(json.utf8)) }
+        let id = { UUID().uuidString }
+        let habit = #"{"habits":[{"id":"\#(id())","name":"Leer","icon":"book","colorIndex":0,"kind":"check","target":1,"weekdays":[1,2],"log":{"2026-12-19":1,"2026-12-20":"mucho","2026-12-21":1},"createdAt":0}]}"#
+        let h = decode(habit)
+        r.expect(h?.0.habits.first?.log == ["2026-12-19": 1, "2026-12-21": 1] && h?.1.dropped == ["habits": 1],
+                 "Un día ilegible en el historial de un hábito no borra el hábito ni el resto del historial",
+                 "\(h?.0.habits.first?.log ?? [:]) \(h?.1.dropped ?? [:])")
+        let set = #"{"reps":5,"weight":50,"seconds":0,"done":true,"isWarmup":false,"id":"\#(id())"}"#
+        let badSet = #"{"reps":"cinco","weight":50,"seconds":0,"done":true,"isWarmup":false,"id":"\#(id())"}"#
+        let session = #"{"sessions":[{"id":"\#(id())","name":"Pierna","start":0,"exercises":[{"id":"\#(id())","exerciseID":"squat","sets":[\#(set),\#(badSet),\#(set)],"restSeconds":90,"note":""}]}]}"#
+        let w = decode(session)
+        r.expect(w?.0.sessions.count == 1 && w?.0.sessions.first?.exercises.first?.sets.count == 2 && w?.1.total == 1,
+                 "Una serie ilegible no borra el entreno: se pierde solo esa serie")
+        let routine = #"{"routines":[{"id":"\#(id())","name":"Mañana","icon":"sun","colorIndex":0,"time":0,"weekdays":[1],"steps":[{"id":"\#(id())","title":"Agua","minutes":1},{"title":5}],"isActive":true,"log":{"2026-12-20":["\#(id())"],"2026-12-21":["no-es-un-uuid"]},"notify":true}]}"#
+        let ro = decode(routine)
+        r.expect(ro?.0.routines.first?.steps.count == 1 && ro?.0.routines.first?.log.count == 1 && ro?.1.total == 2,
+                 "En las rutinas, un paso o un día ilegible no borra la rutina")
+        let challenge = #"{"challenges":[{"id":"\#(id())","length":"d7","title":"Reto","rules":[],"startDate":0,"completedDays":["2026-12-20",7],"failed":false}]}"#
+        let ch = decode(challenge)
+        r.expect(ch?.0.challenges.first?.completedDays == ["2026-12-20"] && ch?.1.total == 1,
+                 "En los retos, un día ilegible no borra el reto", "\(ch?.1.errors ?? [])")
+        let template = #"{"templates":[{"id":"\#(id())","name":"Torso","emoji":"💪","exercises":[{"id":"\#(id())","exerciseID":"bench","sets":3,"reps":10,"seconds":40,"weight":0,"restSeconds":90},{"exerciseID":7}],"weekdays":[],"notes":""}]}"#
+        r.expect(decode(template).map { $0.0.templates.first?.exercises.count == 1 && $0.1.total == 1 } == true,
+                 "En las plantillas, un ejercicio ilegible no borra la plantilla")
+        let usage = #"{"usage":{"2026-12-21":{"apps":[{"id":"notas","name":"Notas","seconds":60,"pickups":0,"notifications":0,"suggested":"neutral"},{"id":"x","name":3}],"hourly":[],"pickups":2}}}"#
+        let u = decode(usage)
+        r.expect(u?.0.usage["2026-12-21"]?.pickups == 2 && u?.1.total == 1,
+                 "En los días de uso, una app ilegible no borra el día", "\(u?.1.errors ?? [])")
+        let missing = #"{"habits":[{"id":"\#(id())","name":"Sin historial","icon":"book","colorIndex":0,"kind":"check","target":1,"weekdays":[1],"createdAt":0}]}"#
+        r.equal(decode(missing)?.0.habits.first?.name, "Sin historial", "Un hábito sin historial guardado se abre con el historial vacío")
+
+        // Campos sueltos: vuelven a su valor por defecto, pero se apuntan.
+        let loose = decode(#"{"userName":"Ana","waterGoal":"ocho","appearance":9}"#)
+        r.expect(loose?.0.waterGoal == 8 && loose?.0.userName == "Ana" && loose?.1.dropped == ["waterGoal": 1, "appearance": 1],
+                 "Un ajuste ilegible vuelve a su valor por defecto y se apunta (así se guarda el original)",
+                 "\(loose?.1.dropped ?? [:])")
+
+        // Se guardan igual que antes: el JSON de un hábito no cambia.
+        var plain = AppData()
+        plain.habits = [Habit(name: "Leer", log: ["2026-12-21": 2])]
+        let encoded = (try? JSONEncoder().encode(plain)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let log = (encoded?["habits"] as? [[String: Any]])?.first?["log"] as? [String: Int]
+        r.equal(log, ["2026-12-21": 2], "El historial se guarda con el mismo formato de siempre")
     }
 
     /// Los textos aprobados de los avisos, con fechas y recuentos reales.

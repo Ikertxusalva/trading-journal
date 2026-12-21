@@ -99,7 +99,7 @@ enum DataLoad {
         do {
             raw = try Data(contentsOf: fileURL)
         } catch {
-            DataLog.logger.error("No se pudo leer ritmo.json: \(error.localizedDescription, privacy: .public)")
+            DataLog.logger.error("No se pudo leer ritmo.json: \(error.localizedDescription, privacy: .private)")
             return DataLoadOutcome(problem: .locked)
         }
         guard let (decoded, log) = AppData.decodeReporting(raw) else {
@@ -109,7 +109,7 @@ enum DataLoad {
                 return DataLoadOutcome(problem: .unreadable(setAside: dest))
             } catch {
                 // Si no se puede apartar, al menos no se escribe encima.
-                DataLog.logger.error("No se pudo apartar ritmo.json: \(error.localizedDescription, privacy: .public)")
+                DataLog.logger.error("No se pudo apartar ritmo.json: \(error.localizedDescription, privacy: .private)")
                 return DataLoadOutcome(problem: .locked)
             }
         }

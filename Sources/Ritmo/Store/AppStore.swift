@@ -92,8 +92,16 @@ struct AppData: Codable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let log = decoder.userInfo[.decodeLog] as? DecodeLog
+        // Un campo suelto ilegible vuelve a su valor por defecto, pero se apunta en `log`
+        // para guardar el original en Copias y avisar (si no, se perdería al reescribir).
         func v<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T {
-            (try? c.decodeIfPresent(T.self, forKey: key)) ?? fallback
+            guard c.contains(key) else { return fallback }
+            do {
+                return try c.decodeIfPresent(T.self, forKey: key) ?? fallback
+            } catch {
+                log?.note(key.stringValue, error)
+                return fallback
+            }
         }
         // Listas y diccionarios se leen elemento a elemento: uno ilegible se descarta
         // (y se apunta en `log`), pero no vacía su lista.
@@ -146,7 +154,7 @@ final class DecodeLog {
         dropped[field, default: 0] += 1
         let detail = "\(field): \(Self.describe(error))"
         errors.append(detail)
-        DataLog.logger.error("Elemento ilegible descartado · \(detail, privacy: .public)")
+        DataLog.logger.error("Elemento ilegible descartado · \(detail, privacy: .private)")
     }
 
     private static func describe(_ error: Error) -> String {
