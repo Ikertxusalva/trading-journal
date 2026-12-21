@@ -37,6 +37,8 @@ targets:
             CFBundleURLSchemes: [ritmo]
         NSHealthShareUsageDescription: "Life OS lee tu sueño y sus fases, pasos, pulso, VFC, oxígeno, respiración, temperatura de la muñeca, calorías activas y peso de tu reloj o pulsera para calcular tu preparación y adaptar tus entrenos. Nada sale de tu iPhone."
         NSHealthUpdateUsageDescription: "Life OS guarda en Salud los entrenos que terminas, para que cuenten en tus anillos de actividad y en tu historial."
+        NSCalendarsFullAccessUsageDescription: "Life OS sincroniza tus eventos con el Calendario del iPhone en los dos sentidos: lo que crees o cambies en un sitio aparece en el otro."
+        NSRemindersFullAccessUsageDescription: "Life OS sincroniza tus recordatorios con la app Recordatorios en los dos sentidos: lo que crees, completes o borres en un sitio cambia en el otro."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ritmo.planner

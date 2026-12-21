@@ -33,6 +33,7 @@ struct SettingsView: View {
                 }
 
                 AccountSection()
+                DeviceCalendarSection()
 
                 Section("Apariencia") {
                     Picker("Tema", selection: $store.data.appearance) {
@@ -282,6 +283,57 @@ struct AccountSection: View {
         } footer: {
             Text(auth.isSignedIn ? "Con la sincronización, tus hábitos, entrenos y agenda se guardan en tu cuenta y llegan a tus otros dispositivos. Salud y Tiempo de uso se quedan en cada dispositivo."
                                  : "Entra con Apple o con tu correo para tener tu cuenta de Life OS.")
+        }
+    }
+}
+
+/// Calendario y Recordatorios del iPhone: sincronización en los dos sentidos.
+struct DeviceCalendarSection: View {
+    @EnvironmentObject var store: AppStore
+    @State private var error: String?
+
+    private var status: String {
+        let s = store.deviceSyncState
+        if s.running { return "Sincronizando…" }
+        if let m = s.message { return m }
+        guard let d = store.lastDeviceSync else { return "Aún no se ha sincronizado" }
+        var parts: [String] = []
+        if store.syncDeviceEvents { parts.append("\(s.events) eventos") }
+        if store.syncDeviceReminders { parts.append("\(s.reminders) recordatorios") }
+        let counts = s.lastSync == nil || parts.isEmpty ? "" : " · " + parts.joined(separator: ", ")
+        return "Sincronizado " + d.formatted(.relative(presentation: .named)) + counts
+    }
+
+    var body: some View {
+        Section {
+            Toggle(isOn: Binding(get: { store.syncDeviceEvents }, set: { on in
+                Task { error = await store.setDeviceSync(events: on) }
+            })) {
+                Label("Calendario", systemImage: "calendar")
+            }
+            .accessibilityIdentifier("settings.deviceEvents")
+            Toggle(isOn: Binding(get: { store.syncDeviceReminders }, set: { on in
+                Task { error = await store.setDeviceSync(reminders: on) }
+            })) {
+                Label("Recordatorios", systemImage: "checklist")
+            }
+            .accessibilityIdentifier("settings.deviceReminders")
+            if let error {
+                Text(error).font(.footnote).foregroundStyle(Theme.warning)
+            } else if store.syncDeviceEvents || store.syncDeviceReminders {
+                HStack {
+                    Text(status)
+                        .font(.footnote)
+                        .foregroundStyle(store.deviceSyncState.message == nil ? Theme.textSecondary : Theme.warning)
+                    Spacer()
+                    Button("Sincronizar ahora") { Task { await store.syncDeviceNow() } }
+                        .disabled(store.deviceSyncState.running)
+                }
+            }
+        } header: {
+            Text("iPhone")
+        } footer: {
+            Text("Lo que crees, cambies, completes o borres aquí también cambia en el Calendario y Recordatorios del iPhone, y al revés. Eventos desde hace 2 meses hasta dentro de un año. Los avisos los da el iPhone.")
         }
     }
 }

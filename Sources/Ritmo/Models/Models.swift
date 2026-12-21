@@ -12,6 +12,8 @@ struct CalendarEvent: Identifiable, Codable, Hashable {
     var notes = ""
     /// Minutos antes del inicio para avisar. nil = sin aviso.
     var alertMinutes: Int? = 10
+    /// Enlace con el Calendario del iPhone (nil = solo en la app). Los avisos los da el iPhone.
+    var externalKey: String? = nil
 }
 
 // MARK: - Recordatorios (bandeja de ideas → hoy / mañana / fecha)
@@ -50,6 +52,8 @@ struct ReminderItem: Identifiable, Codable, Hashable {
     var createdAt = Date()
     var completedAt: Date? = nil
     var priority = false
+    /// Enlace con Recordatorios del iPhone (nil = solo en la app). Los avisos los da el iPhone.
+    var externalKey: String? = nil
 }
 
 // MARK: - Hábitos, rutinas y retos

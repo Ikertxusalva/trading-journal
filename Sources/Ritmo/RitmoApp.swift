@@ -1,6 +1,9 @@
 import SwiftUI
 import UserNotifications
 import UIKit
+#if canImport(EventKit)
+import EventKit
+#endif
 
 @main
 struct RitmoApp: App {
@@ -29,6 +32,12 @@ struct RitmoApp: App {
                 .preferredColorScheme(store.data.appearance.colorScheme)
                 .tint(Theme.inverse)
                 .onAppear { store.rollOverReminders() }
+                #if canImport(EventKit)
+                // Cambios en el Calendario o Recordatorios del iPhone.
+                .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged)) { _ in
+                    store.scheduleDeviceSync(after: 1.5)
+                }
+                #endif
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
@@ -44,6 +53,7 @@ struct RitmoApp: App {
                 // Siri aprende los nombres de tus hábitos y rutinas.
                 AppStore.updateShortcutParameters()
                 Task { await store.syncNow() }
+                store.scheduleDeviceSync(after: 0.5)
             }
         }
     }
