@@ -143,6 +143,8 @@ enum DataTexts {
         + "Tus datos se conservan."
     static let ok = "Vale"
     static let syncResumed = "Sincronización reanudada"
+    // TEXTO PROVISIONAL
+    static let backupFromNewerVersion = "Esta copia es de una versión más nueva de Life OS. Actualiza la app para restaurarla."
 
     /// Diagnóstico, fila «Sincronización».
     static func pauseStatus(_ pause: SyncPause, localApp: String) -> String {

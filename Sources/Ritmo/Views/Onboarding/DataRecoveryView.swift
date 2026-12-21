@@ -169,7 +169,11 @@ struct DataRecoveryView: View {
 
     private func restoreFromFile(_ url: URL) {
         let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
-        restore(BackupEntry(url: url, date: date, data: store.readBackup(at: url)))
+        switch store.readBackupResult(at: url) {
+        case .ok(let d): restore(BackupEntry(url: url, date: date, data: d))
+        case .invalid: message = DataTexts.recoveryCopyFailed
+        case .newerVersion: message = DataTexts.backupFromNewerVersion
+        }
     }
 
     private func download() {

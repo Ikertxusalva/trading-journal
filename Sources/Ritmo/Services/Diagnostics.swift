@@ -1624,6 +1624,17 @@ enum Diagnostics {
         r.equal(withApp.map(SyncService.digest), mainStyleDigest(d),
                 "La huella guardada por la versión anterior coincide con la de ahora")
 
+        // I5 · Una copia de una versión más nueva no se restaura (se perderían datos).
+        let newerBackup = versioned(d, format: AppData.currentFormatVersion + 1, app: "9.0")
+        let newerFile = FileManager.default.temporaryDirectory.appendingPathComponent("lifeos-copia-nueva-\(UUID().uuidString).json")
+        try? newerBackup.write(to: newerFile)
+        defer { try? FileManager.default.removeItem(at: newerFile) }
+        let read = fresh().readBackupResult(at: newerFile)
+        var isNewer = false
+        if case .newerVersion = read { isNewer = true }
+        r.expect(isNewer && Backup.decode(newerBackup) == nil && Backup.decode(current)?.userName == "Ana",
+                 "Una copia de una versión más nueva no se restaura y pide actualizar Life OS")
+
         // Un archivo local de una versión más nueva se abre, y el original queda en Copias.
         let fm = FileManager.default
         let dir = fm.temporaryDirectory.appendingPathComponent("lifeos-version-\(UUID().uuidString)")

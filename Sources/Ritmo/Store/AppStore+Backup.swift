@@ -39,6 +39,9 @@ enum Backup {
     /// por error un JSON cualquiera (se abriría como una app vacía).
     static func decode(_ raw: Data) -> AppData? {
         guard let object = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] else { return nil }
+        // Una copia de una versión más nueva de Life OS no se entiende del todo:
+        // restaurarla perdería datos. Se rechaza (ver `isFromNewerVersion`).
+        guard !isFromNewerVersion(raw) else { return nil }
         let known: Set<String> = ["events", "reminders", "habits", "routines", "sessions", "templates", "userName", "seeded"]
         guard !known.isDisjoint(with: object.keys) else { return nil }
         // AppData tolera campos que no puede leer (los deja vacíos): con el formato de fecha
@@ -48,6 +51,11 @@ enum Backup {
         iso.dateDecodingStrategy = .iso8601
         let candidates = [iso, JSONDecoder()].compactMap { try? $0.decode(AppData.self, from: raw) }
         return candidates.max { itemCount($0) < itemCount($1) }
+    }
+
+    /// ¿Es de un formato más nuevo que el que entiende esta app?
+    static func isFromNewerVersion(_ raw: Data) -> Bool {
+        AppData.formatVersion(of: raw) > AppData.currentFormatVersion
     }
 
     static func itemCount(_ d: AppData) -> Int {
@@ -202,10 +210,25 @@ extension AppStore {
         }
     }
 
+    enum BackupRead {
+        case ok(AppData)
+        /// No es una copia de Life OS o no se puede abrir.
+        case invalid
+        /// Es de una versión más nueva de Life OS: hay que actualizar para restaurarla.
+        case newerVersion
+    }
+
+    /// Lee una copia elegida en Archivos.
+    func readBackupResult(at url: URL) -> BackupRead {
+        guard let raw = try? withSecurityScope(url, { try Backup.coordinatedRead(url) }) else { return .invalid }
+        if Backup.isFromNewerVersion(raw) { return .newerVersion }
+        return Backup.decode(raw).map(BackupRead.ok) ?? .invalid
+    }
+
     /// Lee una copia elegida en Archivos. Devuelve nil si no es una copia válida.
     func readBackup(at url: URL) -> AppData? {
-        guard let raw = try? withSecurityScope(url, { try Backup.coordinatedRead(url) }) else { return nil }
-        return Backup.decode(raw)
+        if case .ok(let d) = readBackupResult(at: url) { return d }
+        return nil
     }
 
     /// Sustituye los datos por los de una copia. Antes guarda los actuales en

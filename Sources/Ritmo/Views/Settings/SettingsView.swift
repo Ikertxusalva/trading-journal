@@ -155,6 +155,7 @@ struct BackupSection: View {
     @State private var showPicker = false
     @State private var pendingRestore: AppData?
     @State private var invalidFile = false
+    @State private var newerFile = false
 
     var body: some View {
         Section {
@@ -205,7 +206,11 @@ struct BackupSection: View {
                 store.show(ok ? "Copias en «\(url.lastPathComponent)»" : "No se pudo usar esa carpeta",
                            icon: ok ? "checkmark.icloud.fill" : "exclamationmark.icloud.fill")
             case .restore:
-                if let restored = store.readBackup(at: url) { pendingRestore = restored } else { invalidFile = true }
+                switch store.readBackupResult(at: url) {
+                case .ok(let restored): pendingRestore = restored
+                case .invalid: invalidFile = true
+                case .newerVersion: newerFile = true
+                }
             }
         }
         .confirmationDialog("¿Restaurar esta copia?",
@@ -223,6 +228,11 @@ struct BackupSection: View {
         }
         .alert("Ese archivo no es una copia de Life OS", isPresented: $invalidFile) {
             Button("Vale", role: .cancel) {}
+        }
+        .alert(DataTexts.pauseCardTitle, isPresented: $newerFile) {
+            Button(DataTexts.ok, role: .cancel) {}
+        } message: {
+            Text(DataTexts.backupFromNewerVersion)
         }
     }
 
