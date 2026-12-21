@@ -50,7 +50,7 @@ final class DiagnosticRecorder {
 @MainActor
 enum Diagnostics {
     static let logicSections = ["Calendario", "Recordatorios", "Añadir rápido", "Hábitos", "Rutinas",
-                                "Retos", "Entreno", "Salud", "DetoxM", "Widgets", "Semana", "Datos"]
+                                "Retos", "Entreno", "Ejercicios propios", "Salud", "DetoxM", "Widgets", "Semana", "Datos"]
 
     /// Ejecuta todas las pruebas de lógica. Es rápido (milisegundos) y no tiene efectos.
     static func runLogic() -> [DiagnosticCheck] {
@@ -62,6 +62,7 @@ enum Diagnostics {
         let suites: [(String, (DiagnosticRecorder) -> Void)] = [
             ("Calendario", calendar), ("Recordatorios", reminders), ("Añadir rápido", quickAdd),
             ("Hábitos", habits), ("Rutinas", routines), ("Retos", challenges), ("Entreno", workouts),
+            ("Ejercicios propios", customExercises),
             ("Salud", health), ("DetoxM", detox), ("Widgets", widgets), ("Semana", weekly), ("Datos", dataChecks),
         ]
         for (name, suite) in suites {
@@ -565,6 +566,97 @@ enum Diagnostics {
     }
 
     // MARK: Salud
+
+    // MARK: Ejercicios propios
+
+    private static func customExercises(_ r: DiagnosticRecorder) {
+        let s = fresh()
+        let base = s.exercises.count
+        func draft(_ name: String, _ part: BodyPart = .upperLegs, mode: TrackingMode = .reps) -> Exercise {
+            Exercise(id: "", name: name, bodyPart: part, equipment: .machine, target: "", mode: mode)
+        }
+
+        r.equal(s.customExerciseProblem(name: "   "), .emptyName, "Un ejercicio sin nombre no se guarda")
+        r.expect(s.saveCustomExercise(draft("  ")) == nil && s.data.customExercises.isEmpty,
+                 "Guardar sin nombre no crea nada")
+        r.equal(s.customExerciseProblem(name: "press de BANCA"), .duplicateName("Press de banca"),
+                "No se puede repetir el nombre de un ejercicio de la biblioteca")
+
+        let hip = s.saveCustomExercise(Exercise(
+            id: "", name: "  Hip   thrust en máquina ", bodyPart: .upperLegs, equipment: .machine, target: " ",
+            secondary: [" Isquios ", ""], instructions: ["Apoya la espalda.", "  ", "Empuja con la cadera."]))
+        r.expect(hip != nil && hip!.id.hasPrefix("custom-") && hip!.isCustom, "Se crea un ejercicio personal")
+        r.equal(hip?.name, "Hip thrust en máquina", "El nombre se limpia de espacios de más")
+        r.equal(hip?.target, BodyPart.upperLegs.title, "Sin músculo principal se usa la parte del cuerpo")
+        r.equal(hip?.secondary, ["Isquios"], "Los músculos secundarios vacíos se descartan")
+        r.equal(hip?.instructions.count, 2, "Los pasos vacíos se descartan")
+        r.equal(s.customExerciseProblem(name: "HIP THRUST EN MAQUINA"), .duplicateName("Hip thrust en máquina"),
+                "Tampoco se repiten nombres propios, aunque cambien mayúsculas o tildes")
+        r.expect(s.saveCustomExercise(draft("hip thrust en maquina")) == nil, "Guardar un nombre repetido no crea nada")
+
+        // Sin límite: cada usuario crea tantos como quiera.
+        for n in 1...60 { s.saveCustomExercise(draft("Variante \(n)", .upperArms)) }
+        r.equal(s.data.customExercises.count, 61, "Se pueden crear muchos ejercicios propios")
+        r.equal(Set(s.data.customExercises.map(\.id)).count, 61, "Cada ejercicio propio tiene su propio identificador")
+        r.equal(s.exercises.count, base + 61, "Los ejercicios propios aparecen junto a los de la biblioteca")
+        guard let hip else { return }
+        r.expect(s.exercise(hip.id)?.name == hip.name, "Un ejercicio propio se encuentra por su identificador")
+
+        r.expect(s.searchExercises("thrust maquina").map(\.id) == [hip.id], "La búsqueda ignora tildes y orden de palabras")
+        r.expect(s.searchExercises("isquios").contains { $0.id == hip.id }, "La búsqueda incluye los músculos secundarios")
+        let mine = s.searchExercises("", mineOnly: true)
+        r.expect(mine.count == 61 && mine.allSatisfy(\.isCustom), "El filtro «Míos» muestra solo los ejercicios propios")
+        r.expect(s.searchExercises("", part: .upperLegs, mineOnly: true).map(\.id) == [hip.id],
+                 "El filtro «Míos» se combina con la parte del cuerpo")
+
+        var edited = hip
+        edited.name = "Elevación de cadera en máquina"
+        edited.mode = .time
+        r.expect(s.saveCustomExercise(edited)?.name == "Elevación de cadera en máquina" && s.data.customExercises.count == 61,
+                 "Editar un ejercicio lo cambia sin duplicarlo")
+        r.equal(s.customExerciseProblem(name: "Elevación de cadera en máquina", excluding: hip.id), nil,
+                "Al editar, su propio nombre no cuenta como repetido")
+        r.equal(s.exercise(hip.id)?.mode, .time, "Sin entrenos se puede cambiar cómo se mide")
+        edited.mode = .reps
+        s.saveCustomExercise(edited)
+
+        var routine = WorkoutTemplate(name: "Pierna")
+        routine.exercises = [PlannedExercise(exerciseID: hip.id), PlannedExercise(exerciseID: "back-squat")]
+        s.upsert(routine)
+        s.startWorkout(from: routine)
+        r.equal(s.activeSession?.exercises.first?.exerciseID, hip.id, "Un ejercicio propio se puede usar en un entreno")
+        s.activeSession?.exercises[0].sets[0].done = true
+        s.finishWorkout()
+        r.equal(s.exerciseUsage(hip.id).templates, 1, "Se cuenta en cuántas rutinas está")
+        r.equal(s.exerciseUsage(hip.id).sessions, 1, "Se cuenta en cuántos entrenos está")
+
+        edited.mode = .time
+        s.saveCustomExercise(edited)
+        r.equal(s.exercise(hip.id)?.mode, .reps, "Con entrenos registrados no cambia cómo se mide")
+        r.expect(s.deleteExerciseWarning(hip.id).contains("1 rutina") && s.deleteExerciseWarning(hip.id).contains("historial"),
+                 "El aviso de borrar explica qué pasará")
+
+        s.deleteCustomExercise(hip.id)
+        r.expect(!s.exercises.contains { $0.id == hip.id }, "Un ejercicio eliminado desaparece de las listas")
+        r.expect(s.data.templates.first { $0.id == routine.id }?.exercises.map(\.exerciseID) == ["back-squat"], "Se quita de las rutinas que lo usaban")
+        r.equal(s.exercise(hip.id)?.name, "Elevación de cadera en máquina", "El historial conserva el nombre de un ejercicio eliminado")
+        r.equal(s.customExerciseProblem(name: "Elevación de cadera en máquina"), nil, "Su nombre queda libre para otro ejercicio")
+        s.performUndo()
+        r.expect(s.exercises.contains { $0.id == hip.id } && s.data.templates.first { $0.id == routine.id }?.exercises.count == 2,
+                 "Deshacer recupera el ejercicio y sus rutinas")
+
+        guard let unused = s.data.customExercises.first(where: { $0.name == "Variante 1" }) else { return }
+        s.deleteCustomExercise(unused.id)
+        r.expect(!s.data.customExercises.contains { $0.id == unused.id },
+                 "Un ejercicio que no se ha usado se borra del todo")
+
+        let saved = try? JSONEncoder().encode(s.data)
+        let restored = saved.flatMap { try? JSONDecoder().decode(AppData.self, from: $0) }
+        r.equal(restored?.customExercises.count, s.data.customExercises.count, "Los ejercicios propios se guardan y se recuperan")
+        let old = Data(#"{"id":"custom-1","name":"Viejo","bodyPart":"upperLegs","equipment":"machine","target":"Piernas","secondary":[],"instructions":[],"mode":"reps","isCustom":true}"#.utf8)
+        r.expect((try? JSONDecoder().decode(Exercise.self, from: old))?.isArchived == false,
+                 "Los ejercicios creados con versiones anteriores se siguen leyendo")
+    }
 
     private static func health(_ r: DiagnosticRecorder) {
         let s = fresh()

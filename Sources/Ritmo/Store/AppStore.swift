@@ -604,7 +604,8 @@ final class AppStore: ObservableObject {
 
     // MARK: Entrenamiento
 
-    var exercises: [Exercise] { ExerciseLibrary.all + data.customExercises }
+    /// Ejercicios que se pueden elegir: la biblioteca y los personales que no se han eliminado.
+    var exercises: [Exercise] { ExerciseLibrary.all + data.customExercises.filter { !$0.isArchived } }
 
     func exercise(_ id: String) -> Exercise? {
         ExerciseLibrary.byID[id] ?? data.customExercises.first { $0.id == id }

@@ -17,6 +17,18 @@ Sistema visual propio (`Sources/Ritmo/Theme/Theme.swift`), inspirado en interfac
 - **Cifras protagonistas** con decimales pequeños, **etiquetas monoespaciadas** en mayúsculas para metadatos, titulares con tracking negativo y degradado.
 - **Barras segmentadas** de progreso, puntos de estado y una **trama de puntos** sutil en las cabeceras.
 
+## Ejercicios personalizados
+
+- Al **añadir un ejercicio** (a un entreno en curso o a una rutina), la primera fila es *Crear ejercicio personalizado*. Si buscas algo que no está, aparece *Crear «lo que buscaste»* con el nombre ya escrito. Al guardarlo se añade directamente.
+- Cada ejercicio propio tiene nombre, parte del cuerpo, material, músculo principal y secundarios, si se mide por repeticiones y peso o por tiempo, y pasos opcionales («Cómo se hace»). No hay límite: puedes crear tantos como quieras.
+- Llevan la etiqueta **Tuyo** y el filtro **Míos** los muestra solos, en la biblioteca y al añadir. La búsqueda ignora mayúsculas y tildes, y también busca por músculos.
+- No se pueden repetir nombres, tampoco con los de la biblioteca: «press de BANCA» avisa de que ya existe «Press de banca».
+- **Editar**: desde su ficha (*Editar*), deslizando la fila en la biblioteca o con una pulsación larga al añadir. Si ya tiene entrenos registrados no se puede cambiar cómo se mide, para que el historial siga cuadrando.
+- **Eliminar**: se quita de las rutinas que lo usaban. Si ya está en algún entreno, el historial conserva su nombre. Se puede deshacer.
+- Se guardan con el resto de datos y van en las copias de seguridad.
+
+Código: `Store/AppStore+Exercises.swift` y `Views/Workout/ExerciseViews.swift`. Las pruebas están en la sección «Ejercicios propios» del diagnóstico.
+
 ## Entrenos en Apple Health y aviso de preparación baja
 
 - **Guardar entrenos en Salud**: con Salud conectada, cada entreno que terminas se guarda en la app Salud como «Fuerza tradicional» (inicio, fin y duración), así cuenta en tus anillos y en tu historial. Se activa o desactiva en *Salud → Guardar entrenos en Salud*. Si alguno no se puede guardar, se reintenta durante 7 días cada vez que Life OS lee Salud.
