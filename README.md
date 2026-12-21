@@ -3,7 +3,7 @@
 > Antes se llamaba **Ritmo**. Cambia el nombre visible (inicio del iPhone, widgets, textos); el código sigue en `Sources/Ritmo` y el identificador `com.ritmo.planner` se mantiene para que la nueva versión se instale encima y conserve tus datos.
 
 App de iOS (SwiftUI, iOS 17+) para organizar tu día: **agenda, recordatorios, entrenamiento y hábitos/rutinas/retos** en un solo sitio.
-Se compila con [xtool](https://github.com/xtool-org/xtool), sin Xcode, desde Linux, Windows (WSL) o macOS.
+Se compila con [xtool](https://github.com/xtool-org/xtool), sin Xcode, desde Linux, Windows (WSL) o macOS, aunque así no lleva los widgets ni Siri (ver [más abajo](#compilar-e-instalar-en-tu-iphone-con-xtool)). La app completa se compila con el proyecto de `Runner/` (xcodegen + Xcode), que es lo que usa GitHub Actions.
 
 ## Diseño
 
@@ -106,7 +106,11 @@ Código: vistas y datos compartidos en `Sources/Ritmo/Widgets` (se compilan en l
 | **DetoxM** | Métricas de uso del móvil: productividad, tiempo improductivo y total (con comparación frente a tu media), tiempo sin móvil, límite diario, desbloqueos, uso por horas (productivo arriba, improductivo abajo), apps con categoría editable (productiva / neutral / improductiva) y sesiones de desconexión con temporizador y aviso. |
 | **Rutina** | Crear rutinas (bloques de pasos a una hora y días concretos), vista "Programadas", rutinas activas, **retos** de 24 h, 48 h, 7, 21, 30 y 66 días con reglas diarias y calendario, y **hábitos** (sí/no, contador o minutos) con rachas, recordatorios y mapa de constancia. |
 
-Los datos se guardan en local (JSON en Documentos), con copias automáticas en la carpeta que elijas (iCloud Drive). No hay cuentas ni servidores.
+Los datos se guardan en local (JSON en Documentos), con copias automáticas en la carpeta que elijas (iCloud Drive).
+
+**Cuenta y sincronización**: al abrir la app puedes iniciar sesión con un código por correo o con «Iniciar sesión con Apple». Con sesión iniciada, tus datos se sincronizan con tu cuenta en **Supabase** (una fila por usuario, que nadie más puede leer): se suben al cambiar algo y se bajan al abrir la app. Gana la versión más reciente y la otra se guarda en Copias. Salud y Tiempo de uso no salen del iPhone. Con «Continuar sin cuenta» todo se queda en local, como antes.
+
+Código: `Services/AuthService.swift`, `Services/SyncService.swift` y `Store/AppStore+Sync.swift`.
 
 ### DetoxM y los datos del iPhone
 
@@ -124,7 +128,7 @@ La app pide permiso de **solo lectura** a HealthKit (`NSHealthShareUsageDescript
 ## Pruebas
 
 - **Ajustes → Diagnóstico** (en la app): más de 100 pruebas de la lógica, estado del iPhone (permisos, datos, Salud), pruebas en vivo (notificación, vibración, Salud) y una lista para probar a mano.
-- **GitHub Actions**: las mismas pruebas de lógica (`Tests/RitmoTests/LogicTests.swift`), capturas de todas las pantallas y pruebas de interfaz en un iPhone simulado (`Runner/UITests`).
+- **GitHub Actions** (en cada PR, con el resultado de fusionarla, y al subir a `main`): las mismas pruebas de lógica (`Tests/RitmoTests/LogicTests.swift`), capturas de todas las pantallas y pruebas de interfaz en un iPhone simulado (`Runner/UITests`).
 - Detalles en [docs/PRUEBAS.md](docs/PRUEBAS.md).
 
 ## Probar en el simulador
@@ -148,6 +152,8 @@ GitHub Actions compila la app (`Runner/project.yml` + xcodegen), la instala en u
    ```
    Compila, firma e instala la app. Cambia `bundleID` en `xtool.yml` si quieres usar tu propio identificador.
 
+**Qué incluye y qué no.** xtool compila solo el paquete `Sources/Ritmo` con `Info.plist` y `Ritmo.entitlements` de la raíz: la app con todas sus pestañas. No incluye la extensión de widgets ni la Live Activity (`Runner/Widgets`), ni las frases de Siri y Atajos (`Runner/Shortcuts.swift`), y el `Ritmo.entitlements` de la raíz no tiene el App Group. Todo eso solo está en el proyecto de `Runner/` (`cd Runner && xcodegen generate` y abrir `RitmoRunner.xcodeproj` en Xcode). Para instalar la app completa sin Xcode, usa la `.ipa` que genera GitHub Actions (artefacto `LifeOS-ipa`) con Sideloadly o AltStore.
+
 ## Estructura
 
 ```
@@ -163,7 +169,8 @@ Sources/Ritmo/
   Data/                Catálogo de ejercicios y planes de inicio
   Views/               Inicio, Agenda, Recordatorios, Entreno, Rutina/Hábitos/Retos,
                        Captura, Bienvenida, Ajustes
-Tests/RitmoTests/      Capturas de pantalla automáticas (claro y oscuro)
+Tests/RitmoTests/      Pruebas de la lógica y capturas de pantalla automáticas (claro y oscuro)
+Runner/                Proyecto completo con xcodegen: app, widgets, Siri y pruebas de interfaz
 ```
 
 ## Créditos

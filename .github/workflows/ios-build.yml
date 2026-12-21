@@ -1,49 +1,89 @@
 name: iOS build
 
+# Cuándo se ejecuta:
+# - En cada PR (también las apiladas, que apuntan a otra rama): prueba el resultado
+#   de fusionar la PR en su rama de destino, no solo la rama suelta.
+# - Al subir a main (después de fusionar) y a mano desde la pestaña Actions.
+# Las subidas a otras ramas ya no lanzan nada por su cuenta: se prueban en su PR.
 on:
+  pull_request:
   push:
-    branches: ["**"]
+    branches: [main]
   workflow_dispatch:
 
+# Una PR solo tiene una ejecución viva: si subes otra vez, se cancela la anterior.
+# En main no se cancela ninguna (cada commit de main tiene su resultado).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || format('{0}-{1}', github.ref, github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # Una sola compilación para el simulador (app + widgets + pruebas) y, con ella,
+  # todas las comprobaciones: pruebas de la lógica, capturas, arranque de la app
+  # con grabación y pruebas de interfaz.
   build:
+    name: Simulador (compilar, pruebas, capturas y grabación)
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
-      - name: Xcode version
+      - name: Rama de destino de la PR
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          echo "Se prueba el resultado de fusionar esta PR en \`$BASE\`." >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          if [ "$BASE" != "main" ]; then
+            echo "::warning::Esta PR se fusiona en '$BASE', no en main (PR apilada)."
+          fi
+      - name: Xcode y xcodegen
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
           xcodebuild -version
-      - name: Build for iOS Simulator
+          brew install xcodegen
+          cd Runner && xcodegen generate
+      - name: Arrancar simulador
+        run: |
+          UDID=$(xcrun simctl list devices available | grep -E "iPhone 1[5-9] Pro \(" | head -1 | sed -E 's/^ *(.*) \(([-0-9A-F]+)\).*/\2/')
+          [ -n "$UDID" ] || UDID=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | sed -E 's/^ *(.*) \(([-0-9A-F]+)\).*/\2/')
+          echo "Simulator: $UDID"
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+      # Compila una vez la librería Ritmo, la app, los widgets, las pruebas de la
+      # lógica (RitmoTests) y las de interfaz (RitmoUITests). Los pasos siguientes
+      # reutilizan lo compilado en `dd` con test-without-building.
+      - name: Compilar app y pruebas
+        id: compilar
         run: |
           set -o pipefail
-          xcodebuild -scheme Ritmo -destination 'generic/platform=iOS Simulator' \
-            -skipPackagePluginValidation build 2>&1 | tee build.log | grep -E "error:|BUILD" || true
-          grep -q "BUILD SUCCEEDED" build.log
+          xcodebuild build-for-testing -project Runner/RitmoRunner.xcodeproj -scheme RitmoApp \
+            -destination "id=$UDID" -derivedDataPath dd -skipPackagePluginValidation 2>&1 \
+            | tee build.log | grep -E "error:|BUILD" || true
+          grep -q "TEST BUILD SUCCEEDED" build.log
       - name: Errors
-        if: failure()
+        if: failure() && steps.compilar.outcome == 'failure'
         run: grep -E "error:" build.log | sort -u | head -100
-      - name: Elegir simulador
-        run: |
-          DEVICE=$(xcrun simctl list devices available | grep -E "iPhone 1[5-9]( Pro)? \(" | head -1 | sed -E 's/^ *(.*) \(([-0-9A-F]+)\).*/\2/')
-          echo "Simulator: $DEVICE"
-          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+
       - name: Pruebas de la lógica
+        if: ${{ !cancelled() && steps.compilar.outcome == 'success' }}
         run: |
           set -o pipefail
           mkdir -p "$RUNNER_TEMP/report"
-          TEST_RUNNER_REPORT_DIR="$RUNNER_TEMP/report" xcodebuild test -scheme Ritmo \
-            -destination "id=$DEVICE" -skipPackagePluginValidation -only-testing:RitmoTests/LogicTests 2>&1 \
+          TEST_RUNNER_REPORT_DIR="$RUNNER_TEMP/report" xcodebuild test-without-building \
+            -project Runner/RitmoRunner.xcodeproj -scheme RitmoApp -destination "id=$UDID" -derivedDataPath dd \
+            -only-testing:RitmoTests/LogicTests 2>&1 \
             | tee logic.log | grep -E "error:|Test Case|TEST|XCTAssert" || true
           cat "$RUNNER_TEMP/report/pruebas-logica.md" >> "$GITHUB_STEP_SUMMARY" || true
-          grep -q "TEST SUCCEEDED" logic.log
+          grep -qE "TEST (EXECUTE )?SUCCEEDED" logic.log
       - name: Screenshots
-        if: always()
+        if: ${{ !cancelled() && steps.compilar.outcome == 'success' }}
         run: |
           mkdir -p "$RUNNER_TEMP/shots"
-          TEST_RUNNER_SNAPSHOT_DIR="$RUNNER_TEMP/shots" xcodebuild test -scheme Ritmo \
-            -destination "id=$DEVICE" -skipPackagePluginValidation -only-testing:RitmoTests/ScreenshotTests 2>&1 \
+          TEST_RUNNER_SNAPSHOT_DIR="$RUNNER_TEMP/shots" xcodebuild test-without-building \
+            -project Runner/RitmoRunner.xcodeproj -scheme RitmoApp -destination "id=$UDID" -derivedDataPath dd \
+            -only-testing:RitmoTests/ScreenshotTests 2>&1 \
             | tee test.log | grep -E "error:|Test Case|TEST" || true
           ls -la "$RUNNER_TEMP/shots"
       - uses: actions/upload-artifact@v4
@@ -59,34 +99,12 @@ jobs:
           path: ${{ runner.temp }}/shots
           if-no-files-found: warn
 
-  # Lanza la app de verdad en un iPhone simulado y graba la sesión.
-  run-app:
-    runs-on: macos-15
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - name: Xcode y xcodegen
-        run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
-          brew install xcodegen
-          cd Runner && xcodegen generate
-      - name: Arrancar simulador
-        run: |
-          UDID=$(xcrun simctl list devices available | grep -E "iPhone 1[5-9] Pro \(" | head -1 | sed -E 's/^ *(.*) \(([-0-9A-F]+)\).*/\2/')
-          [ -n "$UDID" ] || UDID=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | sed -E 's/^ *(.*) \(([-0-9A-F]+)\).*/\2/')
-          echo "UDID=$UDID" >> "$GITHUB_ENV"
-          xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl status_bar "$UDID" override --time 9:41 --batteryLevel 100 --cellularBars 4 || true
-      - name: Compilar la app
-        run: |
-          set -o pipefail
-          xcodebuild -project Runner/RitmoRunner.xcodeproj -scheme RitmoApp \
-            -destination "id=$UDID" -derivedDataPath dd -skipPackagePluginValidation build 2>&1 \
-            | tee app.log | grep -E "error:|BUILD" || true
-          grep -q "BUILD SUCCEEDED" app.log
+      # Lanza la app de verdad en el iPhone simulado y graba la sesión.
       - name: Instalar, lanzar y grabar
+        id: app
+        if: ${{ !cancelled() && steps.compilar.outcome == 'success' }}
         run: |
+          xcrun simctl status_bar "$UDID" override --time 9:41 --batteryLevel 100 --cellularBars 4 || true
           APP=$(find dd -path "*iphonesimulator*" -name "RitmoApp.app" | head -1)
           echo "App: $APP"
           xcrun simctl install "$UDID" "$APP"
@@ -109,7 +127,7 @@ jobs:
           done
           ls -la "$RUNNER_TEMP/run"
       - name: Registro del sistema si falla
-        if: failure()
+        if: failure() && steps.app.outcome == 'failure'
         run: xcrun simctl spawn "$UDID" log show --last 3m --predicate 'process == "RitmoApp"' | tail -80 || true
       - uses: actions/upload-artifact@v4
         if: always()
@@ -118,29 +136,21 @@ jobs:
           path: ${{ runner.temp }}/run
           if-no-files-found: warn
 
-  # Pruebas de interfaz: abren la app en un iPhone simulado y la usan.
-  ui-tests:
-    runs-on: macos-15
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - name: Xcode y xcodegen
+      # Pruebas de interfaz: abren la app en un iPhone simulado y la usan.
+      # Antes se borra el simulador para que empiecen sin los datos de la grabación.
+      - name: Simulador limpio para las pruebas de interfaz
+        if: ${{ !cancelled() && steps.compilar.outcome == 'success' }}
         run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
-          brew install xcodegen
-          cd Runner && xcodegen generate
-      - name: Arrancar simulador
-        run: |
-          UDID=$(xcrun simctl list devices available | grep -E "iPhone 1[5-9] Pro \(" | head -1 | sed -E 's/^ *(.*) \(([-0-9A-F]+)\).*/\2/')
-          [ -n "$UDID" ] || UDID=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | sed -E 's/^ *(.*) \(([-0-9A-F]+)\).*/\2/')
-          echo "UDID=$UDID" >> "$GITHUB_ENV"
-          xcrun simctl boot "$UDID" || true
+          xcrun simctl shutdown "$UDID" || true
+          xcrun simctl erase "$UDID"
+          xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
       - name: Pruebas de interfaz
+        if: ${{ !cancelled() && steps.compilar.outcome == 'success' }}
         run: |
           set -o pipefail
-          xcodebuild test -project Runner/RitmoRunner.xcodeproj -scheme RitmoApp \
-            -destination "id=$UDID" -derivedDataPath dd -skipPackagePluginValidation \
+          xcodebuild test-without-building -project Runner/RitmoRunner.xcodeproj -scheme RitmoApp \
+            -destination "id=$UDID" -derivedDataPath dd -only-testing:RitmoUITests \
             -resultBundlePath "$RUNNER_TEMP/ui.xcresult" 2>&1 \
             | tee ui.log | grep -E "error:|Test Case|TEST|XCTAssert|failed" || true
           {
@@ -148,7 +158,7 @@ jobs:
             echo
             grep -E "^Test Case .*(passed|failed)" ui.log | sed -E "s/^Test Case '-\[RitmoUITests\.RitmoUITests (test[^]]*)\]' (passed|failed).*/- \2: \1/; s/^- passed:/- ✅/; s/^- failed:/- ❌/"
           } >> "$GITHUB_STEP_SUMMARY"
-          grep -q "TEST SUCCEEDED" ui.log
+          grep -qE "TEST (EXECUTE )?SUCCEEDED" ui.log
       - name: Capturas de las pruebas
         if: always()
         run: |
@@ -166,7 +176,8 @@ jobs:
           if-no-files-found: warn
 
   # Paquete .ipa sin firmar para instalar en un iPhone con Sideloadly/AltStore
-  # (lo firman con tu Apple ID al instalar).
+  # (lo firman con tu Apple ID al instalar). Es otra compilación (Release para
+  # iPhone real), así que va en paralelo en una segunda máquina.
   ipa:
     runs-on: macos-15
     timeout-minutes: 40

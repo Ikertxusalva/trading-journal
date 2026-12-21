@@ -13,7 +13,11 @@ targets:
     platform: iOS
     sources: [Stub.swift, Shortcuts.swift, Assets.xcassets]
     scheme:
-      testTargets: [RitmoUITests]
+      # Las pruebas de la lógica y las capturas (RitmoTests, del paquete) van en el
+      # mismo esquema para que CI compile todo una sola vez (build-for-testing).
+      testTargets:
+        - RitmoUITests
+        - package: Ritmo/RitmoTests
     dependencies:
       - package: Ritmo
         product: Ritmo
