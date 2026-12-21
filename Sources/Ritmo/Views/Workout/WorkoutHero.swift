@@ -9,6 +9,9 @@ struct WorkoutHero: View {
     var onLibrary: () -> Void
     var onWeight: () -> Void
     var onReport: () -> Void
+    var onFreeWorkout: () -> Void = {}
+    var onNewRoutine: () -> Void = {}
+    var onPlans: () -> Void = {}
 
     private var greeting: String {
         let h = Calendar.app.component(.hour, from: Date())
@@ -28,6 +31,7 @@ struct WorkoutHero: View {
                 Spacer()
                 heroButton("books.vertical", label: "Biblioteca de ejercicios", action: onLibrary)
                 heroButton("scalemass", label: "Peso corporal", action: onWeight)
+                createMenu
             }
             Spacer(minLength: 70)
             HStack(alignment: .bottom) {
@@ -98,6 +102,26 @@ struct WorkoutHero: View {
                            label: "Peso", tint: Theme.steps)
             }
         }
+    }
+
+    /// Botón + para crear: entreno libre, rutina nueva o plan de inicio.
+    private var createMenu: some View {
+        Menu {
+            Button(action: onFreeWorkout) {
+                Label(store.activeSession == nil ? "Empezar entreno libre" : "Abrir entreno en curso",
+                      systemImage: "play.fill")
+            }
+            Button(action: onNewRoutine) { Label("Nueva rutina", systemImage: "list.bullet.rectangle") }
+            Button(action: onPlans) { Label("Elegir un plan de inicio", systemImage: "sparkles") }
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.onInverse)
+                .frame(width: 40, height: 40)
+                .background(Circle().fill(Theme.inverse))
+        }
+        .accessibilityLabel("Crear entreno o rutina")
+        .accessibilityIdentifier("workout.create")
     }
 
     private func heroButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
