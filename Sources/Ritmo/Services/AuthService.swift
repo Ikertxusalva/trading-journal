@@ -10,8 +10,8 @@ final class AuthService: ObservableObject {
     static let shared = AuthService(inMemory: RitmoApp.isUITesting)
 
     // Clave publicable: es pública por diseño (va en cualquier app cliente).
-    static let projectURL = URL(string: "https://jrqdfqmtfxqbfiiaxwaa.supabase.co")!
-    static let publishableKey = "sb_publishable_7z_2M3d5F2OqhqNzmVHoGQ_EWQhURzy"
+    nonisolated static let projectURL = URL(string: "https://jrqdfqmtfxqbfiiaxwaa.supabase.co")!
+    nonisolated static let publishableKey = "sb_publishable_7z_2M3d5F2OqhqNzmVHoGQ_EWQhURzy"
 
     struct Account: Codable, Equatable {
         var userID: String

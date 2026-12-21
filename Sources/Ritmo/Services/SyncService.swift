@@ -1,0 +1,174 @@
+import Foundation
+import CryptoKit
+
+// MARK: - Sincronización con la cuenta (Supabase)
+//
+// Tus datos de Life OS se guardan como un documento JSON en la tabla
+// `public.user_data` (una fila por usuario; las reglas RLS impiden leer o
+// escribir las de otros). Se sube al cambiar algo y se baja al abrir la app.
+// Gana la versión más reciente; la otra se guarda en Copias por si acaso.
+// Lo propio de cada dispositivo (Salud y Tiempo de uso) no se sube.
+
+enum SyncService {
+    struct Remote {
+        var payload: Data
+        /// Marca del servidor tal cual (texto), para saber si cambió.
+        var stamp: String
+        var updatedAt: Date
+    }
+
+    enum SyncError: LocalizedError {
+        case server(Int, String)
+        case invalidResponse
+        var errorDescription: String? {
+            switch self {
+            case .server(let code, let m): "El servidor respondió \(code)\(m.isEmpty ? "" : ": \(m)")"
+            case .invalidResponse: "Respuesta inesperada del servidor"
+            }
+        }
+    }
+
+    /// Campos que son de cada dispositivo y no se sincronizan.
+    static let deviceOnlyKeys: Set<String> = ["health", "healthLinked", "screenTimeLinked", "usage"]
+
+    // MARK: Datos ↔ JSON
+
+    /// Lo que se sube: tus datos sin lo propio del dispositivo, con claves ordenadas.
+    static func payload(_ data: AppData) -> Data? {
+        guard let raw = try? JSONEncoder().encode(data),
+              var object = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] else { return nil }
+        for key in deviceOnlyKeys { object.removeValue(forKey: key) }
+        return try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+    }
+
+    /// Huella de los datos para saber si cambiaron. Las listas de números o
+    /// textos se ordenan antes, porque los conjuntos (días de la semana…) salen
+    /// en distinto orden cada vez que se abre la app.
+    static func digest(_ payload: Data) -> String {
+        let canonical = (try? JSONSerialization.jsonObject(with: payload))
+            .map(canonicalize)
+            .flatMap { try? JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys, .fragmentsAllowed]) } ?? payload
+        return SHA256.hash(data: canonical).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func canonicalize(_ value: Any) -> Any {
+        if let dict = value as? [String: Any] { return dict.mapValues(canonicalize) }
+        if let array = value as? [Any] {
+            let items = array.map(canonicalize)
+            if let numbers = items as? [NSNumber], !(items.first is [String: Any]) {
+                return numbers.sorted { $0.doubleValue < $1.doubleValue }
+            }
+            if let strings = items as? [String] { return strings.sorted() }
+            return items
+        }
+        return value
+    }
+
+    /// Datos de la nube con lo propio de este dispositivo (Salud, Tiempo de uso).
+    static func merged(remote payload: Data, keepingDeviceFieldsOf local: AppData) -> AppData? {
+        guard var remote = try? JSONDecoder().decode(AppData.self, from: payload) else { return nil }
+        remote.health = local.health
+        remote.healthLinked = local.healthLinked
+        remote.screenTimeLinked = local.screenTimeLinked
+        remote.usage = local.usage
+        remote.onboarded = true
+        remote.seeded = true
+        return remote
+    }
+
+    // MARK: Decisión
+
+    enum Decision: Equatable { case nothing, upload, download }
+
+    /// Qué hacer al comparar este dispositivo con la nube.
+    /// - knownStamp: la última versión de la nube que este dispositivo conoce (nil = nunca sincronizó).
+    /// - dirty: hay cambios aquí sin subir.
+    static func decide(remoteStamp: String?, knownStamp: String?, dirty: Bool,
+                       localModified: Date?, remoteUpdated: Date?,
+                       localItems: Int, remoteItems: Int) -> Decision {
+        guard let remoteStamp else { return localItems > 0 || dirty ? .upload : .nothing }
+        if knownStamp == nil {
+            // Primera vez en este dispositivo: manda lo que ya hay en tu cuenta
+            // (lo de este dispositivo se guarda antes en Copias). Solo se sube si
+            // la nube está vacía y aquí hay datos.
+            return remoteItems == 0 && localItems > 0 ? .upload : .download
+        }
+        if remoteStamp == knownStamp { return dirty ? .upload : .nothing }
+        // La nube cambió desde otro dispositivo.
+        guard dirty else { return .download }
+        // Cambios en los dos lados: gana el más reciente.
+        if let l = localModified, let r = remoteUpdated, l > r { return .upload }
+        return .download
+    }
+
+    // MARK: Red
+
+    private static func request(_ path: String, token: String) -> URLRequest {
+        var req = URLRequest(url: URL(string: path, relativeTo: AuthService.projectURL)!)
+        req.setValue(AuthService.publishableKey, forHTTPHeaderField: "apikey")
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.timeoutInterval = 30
+        return req
+    }
+
+    private static func check(_ response: URLResponse, _ data: Data) throws {
+        guard let http = response as? HTTPURLResponse else { throw SyncError.invalidResponse }
+        guard (200..<300).contains(http.statusCode) else {
+            let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            throw SyncError.server(http.statusCode, (json?["message"] as? String) ?? "")
+        }
+    }
+
+    /// Solo la marca de la nube (barato, para saber si hay algo nuevo).
+    static func fetchStamp(token: String) async throws -> String? {
+        let req = request("/rest/v1/user_data?select=updated_at", token: token)
+        let (data, response) = try await URLSession.shared.data(for: req)
+        try check(response, data)
+        let rows = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]]
+        return rows?.first?["updated_at"] as? String
+    }
+
+    static func fetch(token: String) async throws -> Remote? {
+        let req = request("/rest/v1/user_data?select=data,updated_at", token: token)
+        let (data, response) = try await URLSession.shared.data(for: req)
+        try check(response, data)
+        guard let rows = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { throw SyncError.invalidResponse }
+        guard let row = rows.first else { return nil }
+        guard let object = row["data"], let stamp = row["updated_at"] as? String,
+              let payload = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else {
+            throw SyncError.invalidResponse
+        }
+        return Remote(payload: payload, stamp: stamp, updatedAt: parseDate(stamp) ?? Date())
+    }
+
+    /// Sube los datos (crea o sustituye la fila del usuario). Devuelve la marca nueva.
+    static func upload(_ payload: Data, userID: String, device: String, token: String) async throws -> String {
+        var req = request("/rest/v1/user_data?on_conflict=user_id", token: token)
+        req.httpMethod = "POST"
+        req.setValue("resolution=merge-duplicates,return=representation", forHTTPHeaderField: "Prefer")
+        let object = try JSONSerialization.jsonObject(with: payload)
+        req.httpBody = try JSONSerialization.data(withJSONObject: [["user_id": userID, "data": object, "device": device]])
+        let (data, response) = try await URLSession.shared.data(for: req)
+        try check(response, data)
+        guard let rows = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]],
+              let stamp = rows.first?["updated_at"] as? String else { throw SyncError.invalidResponse }
+        return stamp
+    }
+
+    /// Fechas de Postgres: «2026-12-21T16:40:00.123456+00:00».
+    static func parseDate(_ s: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f.date(from: s) { return d }
+        f.formatOptions = [.withInternetDateTime]
+        if let d = f.date(from: s) { return d }
+        // Microsegundos (6 decimales): se recortan a milisegundos.
+        if let dot = s.firstIndex(of: "."), let tz = s[dot...].firstIndex(where: { $0 == "+" || $0 == "-" || $0 == "Z" }) {
+            let frac = s[s.index(after: dot)..<tz].prefix(3)
+            f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            return f.date(from: String(s[..<dot]) + "." + frac + String(s[tz...]))
+        }
+        return nil
+    }
+}

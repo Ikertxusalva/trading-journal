@@ -124,7 +124,10 @@ struct Toast: Identifiable {
 @MainActor
 final class AppStore: ObservableObject {
     @Published var data: AppData {
-        didSet { scheduleSave() }
+        didSet {
+            scheduleSave()
+            noteLocalChangeForSync()
+        }
     }
     /// Sesión de entrenamiento en curso (se guarda también para sobrevivir a un cierre).
     @Published var activeSession: WorkoutSession? {
@@ -136,6 +139,12 @@ final class AppStore: ObservableObject {
     @Published var requestedTab: AppTab?
     /// Abrir a pantalla completa el entreno en curso (lo pide Siri).
     @Published var openActiveWorkout = false
+
+    /// Estado de la sincronización con la cuenta (Ajustes → Cuenta).
+    @Published var syncState = SyncState()
+    var syncTask: Task<Void, Never>?
+    /// true mientras se aplican datos bajados de la nube (no cuentan como cambios).
+    var applyingRemote = false
 
     /// El almacén de la app: lo comparten la interfaz y las órdenes de Siri.
     static let live = AppStore()
