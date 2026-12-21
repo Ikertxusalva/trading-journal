@@ -283,7 +283,7 @@ extension AppStore {
                     syncAgain = true
                 }
             case .download:
-                guard let remote, let remoteData else { throw SyncService.SyncError.invalidResponse }
+                guard let remote, remoteData != nil else { throw SyncService.SyncError.invalidResponse }
                 // Nunca se baja encima de cambios hechos mientras se leía la cuenta:
                 // se repite la pasada y esos cambios cuentan como pendientes.
                 guard currentSyncDigest == digest else {
@@ -291,7 +291,11 @@ extension AppStore {
                     syncAgain = true
                     break
                 }
-                applyRemote(remoteData)
+                // Salud y Tiempo de uso, tal como están ahora (pueden haber cambiado mientras tanto).
+                guard let fresh = SyncService.merged(remote: remote.payload, keepingDeviceFieldsOf: data) else {
+                    throw SyncService.SyncError.invalidResponse
+                }
+                applyRemote(fresh)
                 ledger.stamp = remote.stamp
                 ledger.digest = currentSyncDigest
                 ledger.dirty = false
