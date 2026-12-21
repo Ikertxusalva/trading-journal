@@ -52,6 +52,15 @@ enum Diagnostics {
     static let logicSections = ["Calendario", "Recordatorios", "Añadir rápido", "Hábitos", "Rutinas",
                                 "Retos", "Entreno", "Ejercicios propios", "Salud", "DetoxM", "Widgets", "Semana", "Datos", "Sincronización"]
 
+    /// Cuánto tardó cada sección en la última ejecución (para saber qué es lento).
+    static var lastSuiteTimes: [(String, TimeInterval)] = []
+
+    /// Las secciones más lentas de la última ejecución, en texto.
+    static var slowestSuites: String {
+        lastSuiteTimes.sorted { $0.1 > $1.1 }.prefix(4)
+            .map { "\($0.0) \(String(format: "%.2f s", $0.1))" }.joined(separator: ", ")
+    }
+
     /// Ejecuta todas las pruebas de lógica. Es rápido (milisegundos) y no tiene efectos.
     /// Es asíncrono porque las pruebas de sincronización recorren `syncNow` con una red simulada.
     static func runLogic() async -> [DiagnosticCheck] {
@@ -60,6 +69,8 @@ enum Diagnostics {
         defer { NotificationService.isMuted = wasMuted }
 
         let r = DiagnosticRecorder()
+        var times: [(String, TimeInterval)] = []
+        defer { lastSuiteTimes = times }
         let suites: [(String, (DiagnosticRecorder) -> Void)] = [
             ("Calendario", calendar), ("Recordatorios", reminders), ("Añadir rápido", quickAdd),
             ("Hábitos", habits), ("Rutinas", routines), ("Retos", challenges), ("Entreno", workouts),
@@ -69,14 +80,18 @@ enum Diagnostics {
         ]
         for (name, suite) in suites {
             r.section = name
+            let start = Date()
             suite(r)
+            times.append((name, Date().timeIntervalSince(start)))
         }
         let asyncSuites: [(String, (DiagnosticRecorder) async -> Void)] = [
             ("Sincronización", syncChecks),
         ]
         for (name, suite) in asyncSuites {
             r.section = name
+            let start = Date()
             await suite(r)
+            times.append((name, Date().timeIntervalSince(start)))
         }
         return r.checks
     }
@@ -1772,28 +1787,28 @@ enum Diagnostics {
 
 // MARK: - Red simulada
 
-/// Responde a las peticiones de un URLSession sin salir a internet. Cada instancia
-/// tiene su propia sesión y apunta las peticiones que recibe.
+/// Responde a las peticiones de un URLSession sin salir a internet y apunta las
+/// que recibe. Todas usan la misma sesión (crear una por prueba es lento en un
+/// simulador recién arrancado); responde la última red creada, porque las pruebas
+/// se ejecutan una detrás de otra.
 final class DiagnosticNetwork: @unchecked Sendable {
     typealias Handler = (URLRequest) -> (Int, Data)
+
+    static let sharedSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [DiagnosticURLProtocol.self]
+        return URLSession(configuration: config)
+    }()
 
     private let lock = NSLock()
     private var recorded: [URLRequest] = []
     private let handler: Handler
-    let id = UUID().uuidString
-    private(set) lazy var session: URLSession = {
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [DiagnosticURLProtocol.self]
-        config.httpAdditionalHeaders = [DiagnosticURLProtocol.header: id]
-        return URLSession(configuration: config)
-    }()
+    var session: URLSession { Self.sharedSession }
 
     init(_ handler: @escaping Handler) {
         self.handler = handler
-        DiagnosticURLProtocol.register(self)
+        DiagnosticURLProtocol.current = self
     }
-
-    deinit { DiagnosticURLProtocol.unregister(id) }
 
     var requests: [URLRequest] { lock.lock(); defer { lock.unlock() }; return recorded }
 
@@ -1804,24 +1819,18 @@ final class DiagnosticNetwork: @unchecked Sendable {
 }
 
 final class DiagnosticURLProtocol: URLProtocol {
-    static let header = "X-LifeOS-Diagnostico"
     private static let lock = NSLock()
-    private static var networks: [String: Weak] = [:]
-    private struct Weak { weak var value: DiagnosticNetwork? }
-
-    static func register(_ net: DiagnosticNetwork) { lock.lock(); networks[net.id] = Weak(value: net); lock.unlock() }
-    static func unregister(_ id: String) { lock.lock(); networks[id] = nil; lock.unlock() }
-    private static func network(for request: URLRequest) -> DiagnosticNetwork? {
-        guard let id = request.value(forHTTPHeaderField: header) else { return nil }
-        lock.lock(); defer { lock.unlock() }
-        return networks[id]?.value
+    private static weak var _current: DiagnosticNetwork?
+    static var current: DiagnosticNetwork? {
+        get { lock.lock(); defer { lock.unlock() }; return _current }
+        set { lock.lock(); _current = newValue; lock.unlock() }
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        let (status, body) = Self.network(for: request)?.respond(request) ?? (599, Data())
+        let (status, body) = Self.current?.respond(request) ?? (599, Data())
         let response = HTTPURLResponse(url: request.url ?? URL(string: "about:blank")!, statusCode: status,
                                        httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

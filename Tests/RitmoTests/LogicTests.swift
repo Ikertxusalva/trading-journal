@@ -45,12 +45,14 @@ final class LogicTests: XCTestCase {
     /// puntual (otra tarea, arranque en frío) no debe contar como lentitud de la app.
     func testRendimiento() async {
         var times: [TimeInterval] = []
+        var slowest: [String] = []
         for _ in 0..<2 {
             let start = Date()
             _ = await Diagnostics.runLogic()
             times.append(Date().timeIntervalSince(start))
+            slowest.append(Diagnostics.slowestSuites)
         }
-        XCTAssertLessThan(times.min() ?? 0, 3, "El diagnóstico tarda demasiado (\(times.map { String(format: "%.2f s", $0) }))")
+        XCTAssertLessThan(times.min() ?? 0, 3, "El diagnóstico tarda demasiado (\(times.map { String(format: "%.2f s", $0) })). Más lentas: \(slowest)")
     }
 
     private func writeReport(_ checks: [DiagnosticCheck]) throws {
@@ -73,6 +75,11 @@ final class LogicTests: XCTestCase {
             }
             md += "\n</details>\n"
         }
+        md += "\n<details><summary>Tiempo por sección</summary>\n\n"
+        for (name, t) in Diagnostics.lastSuiteTimes {
+            md += "- \(name): \(String(format: "%.3f s", t))\n"
+        }
+        md += "\n</details>\n"
         try md.write(toFile: (dir as NSString).appendingPathComponent("pruebas-logica.md"), atomically: true, encoding: .utf8)
     }
 }
