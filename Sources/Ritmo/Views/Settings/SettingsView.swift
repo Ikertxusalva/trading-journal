@@ -233,17 +233,40 @@ struct BackupSection: View {
 
 /// Cuenta de Life OS: con qué has entrado y cerrar sesión.
 struct AccountSection: View {
+    @EnvironmentObject var store: AppStore
     @ObservedObject private var auth = AuthService.shared
     @State private var confirmSignOut = false
+
+    private var syncStatus: String {
+        if store.syncState.running { return "Sincronizando…" }
+        if let e = store.syncState.error { return e }
+        guard let d = store.lastSyncDate else { return "Aún no se ha sincronizado" }
+        return "Sincronizado " + d.formatted(.relative(presentation: .named))
+    }
 
     var body: some View {
         Section {
             if let account = auth.account {
                 LabeledContent("Sesión iniciada", value: account.email ?? (account.provider == "apple" ? "Apple" : "Cuenta"))
                 LabeledContent("Método", value: account.provider == "apple" ? "Apple" : "Correo")
+                Toggle("Sincronizar mis datos", isOn: Binding(get: { store.syncEnabled }, set: { store.syncEnabled = $0 }))
+                    .accessibilityIdentifier("settings.sync")
+                if store.syncEnabled {
+                    HStack {
+                        Text(syncStatus)
+                            .font(.footnote)
+                            .foregroundStyle(store.syncState.error == nil ? Theme.textSecondary : Theme.warning)
+                        Spacer()
+                        Button("Sincronizar ahora") { Task { await store.syncNow() } }
+                            .disabled(store.syncState.running)
+                    }
+                }
                 Button("Cerrar sesión", role: .destructive) { confirmSignOut = true }
                     .confirmationDialog("¿Cerrar sesión?", isPresented: $confirmSignOut, titleVisibility: .visible) {
-                        Button("Cerrar sesión", role: .destructive) { auth.signOut() }
+                        Button("Cerrar sesión", role: .destructive) {
+                            auth.signOut()
+                            store.resetSync()
+                        }
                     } message: {
                         Text("Tus datos se quedan en este iPhone.")
                     }
@@ -257,7 +280,7 @@ struct AccountSection: View {
         } header: {
             Text("Cuenta")
         } footer: {
-            Text(auth.isSignedIn ? "Tu cuenta te identifica en Life OS. Tus datos siguen en este iPhone y en tu copia de seguridad."
+            Text(auth.isSignedIn ? "Con la sincronización, tus hábitos, entrenos y agenda se guardan en tu cuenta y llegan a tus otros dispositivos. Salud y Tiempo de uso se quedan en cada dispositivo."
                                  : "Entra con Apple o con tu correo para tener tu cuenta de Life OS.")
         }
     }

@@ -1019,6 +1019,46 @@ enum Diagnostics {
     // MARK: Datos
 
     private static func account(_ r: DiagnosticRecorder) {
+        // Sincronización con la cuenta.
+        let t0 = Date(timeIntervalSince1970: 1_000), t1 = Date(timeIntervalSince1970: 2_000)
+        typealias D = SyncService.Decision
+        func decide(_ remote: String?, _ known: String?, dirty: Bool, local: Date? = nil, remoteAt: Date? = nil,
+                    li: Int = 5, ri: Int = 5) -> D {
+            SyncService.decide(remoteStamp: remote, knownStamp: known, dirty: dirty, localModified: local,
+                               remoteUpdated: remoteAt, localItems: li, remoteItems: ri)
+        }
+        r.equal(decide(nil, nil, dirty: false), D.upload, "Cuenta vacía y datos aquí → se suben")
+        r.equal(decide(nil, nil, dirty: false, li: 0), D.nothing, "Cuenta vacía y nada aquí → no se hace nada")
+        r.equal(decide("a", nil, dirty: true, li: 50, ri: 3), D.download, "Primera vez en un dispositivo → manda lo de la cuenta")
+        r.equal(decide("a", nil, dirty: true, li: 9, ri: 0), D.upload, "Primera vez con la cuenta vacía → se suben los datos de aquí")
+        r.equal(decide("a", "a", dirty: false), D.nothing, "Sin cambios en ningún lado → nada")
+        r.equal(decide("a", "a", dirty: true), D.upload, "Cambios solo aquí → se suben")
+        r.equal(decide("b", "a", dirty: false), D.download, "Cambios solo en otro dispositivo → se bajan")
+        r.equal(decide("b", "a", dirty: true, local: t1, remoteAt: t0), D.upload, "Cambios en los dos: gana el más reciente (aquí)")
+        r.equal(decide("b", "a", dirty: true, local: t0, remoteAt: t1), D.download, "Cambios en los dos: gana el más reciente (la nube)")
+
+        var local = AppData()
+        local.userName = "Ana"
+        local.habits = [Habit(name: "Leer", weekdays: [2, 4, 6])]
+        local.health = HealthSnapshot(days: [HealthDay(date: today, sleepMinutes: 400)])
+        local.healthLinked = true
+        let payload = SyncService.payload(local)
+        let keys = payload.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }.map { Set($0.keys) } ?? []
+        r.expect(!keys.isEmpty && keys.isDisjoint(with: SyncService.deviceOnlyKeys), "Salud y Tiempo de uso no se suben a la cuenta")
+        var other = AppData()
+        other.healthLinked = false
+        let merged = payload.flatMap { SyncService.merged(remote: $0, keepingDeviceFieldsOf: other) }
+        r.expect(merged?.userName == "Ana" && merged?.habits.first?.weekdays == [2, 4, 6], "Los datos bajados llegan completos")
+        r.expect(merged?.health == nil && merged?.healthLinked == false, "Al bajar datos se conserva la Salud de este dispositivo")
+        let a = Data(#"{"h":[{"d":[2,4,6],"n":"x"}],"t":["b","a"]}"#.utf8)
+        let b = Data(#"{"t":["a","b"],"h":[{"n":"x","d":[6,2,4]}]}"#.utf8)
+        r.equal(SyncService.digest(a), SyncService.digest(b), "El orden de los conjuntos no cuenta como cambio")
+        r.expect(SyncService.digest(a) != SyncService.digest(Data(#"{"h":[{"d":[2,4],"n":"x"}]}"#.utf8)), "Un cambio real sí cambia la huella")
+        let micro = SyncService.parseDate("2026-12-21T16:40:00.123456+00:00")
+        r.expect(micro.map { abs($0.timeIntervalSince1970 - 1_797_871_200.123) < 0.01 } == true,
+                 "Se leen las fechas del servidor con microsegundos", micro.map { "\($0.timeIntervalSince1970)" } ?? "nada")
+        r.expect(SyncService.parseDate("2026-12-21T16:40:00+00:00") != nil, "Y sin decimales")
+
         r.expect(AuthService.isValidEmail("ana@correo.es"), "Un correo normal es válido")
         r.expect(!AuthService.isValidEmail("ana@correo") && !AuthService.isValidEmail("ana correo.es"), "Un correo incompleto no es válido")
         r.equal(AuthService.sha256("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "El nonce de Apple se cifra con SHA-256")

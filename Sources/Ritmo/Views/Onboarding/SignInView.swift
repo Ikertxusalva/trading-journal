@@ -24,6 +24,10 @@ struct LaunchFlowView: View {
         }
         .animation(.easeInOut(duration: 0.45), value: showSplash)
         .animation(.easeInOut(duration: 0.35), value: auth.needsSignIn)
+        // Al iniciar sesión, trae (o sube) tus datos de la cuenta.
+        .onChange(of: auth.account?.userID) { _, user in
+            if user != nil { Task { await store.syncNow() } }
+        }
         .onOpenURL { url in
             guard AuthService.isCallback(url) else { return }
             Task {

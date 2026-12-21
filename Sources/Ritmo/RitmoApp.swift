@@ -43,6 +43,7 @@ struct RitmoApp: App {
                 store.publishWidgets()
                 // Siri aprende los nombres de tus hábitos y rutinas.
                 AppStore.updateShortcutParameters()
+                Task { await store.syncNow() }
             }
         }
     }
