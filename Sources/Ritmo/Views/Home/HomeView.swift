@@ -713,7 +713,7 @@ struct FocusTimerView: View {
                 }
                 let today = store.day(Date()).focusMinutes
                 VStack(spacing: 6) {
-                    SpectrumBar(progress: Double(today) / Double(max(1, store.data.focusGoal)))
+                    SpectrumBar(progress: Double(today) / Double(max(1, store.data.focusGoal)), label: "Objetivo de foco de hoy")
                     Text("Hoy: \(today) de \(store.data.focusGoal) min de foco")
                         .font(.subheadline)
                         .foregroundStyle(Theme.textSecondary)
