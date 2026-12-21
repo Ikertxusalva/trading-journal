@@ -256,7 +256,7 @@ struct MonthGrid: View {
                 ForEach(Weekdays.ordered, id: \.self) { wd in
                     Text(Weekdays.name(wd))
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Theme.textTertiary)
+                        .foregroundStyle(Theme.textSecondary)
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -270,7 +270,11 @@ struct MonthGrid: View {
                 }
             }
         }
-        .card(padding: 12)
+        .padding(12)
+        // Misma paleta aurora que la tarjeta de Entreno y el calendario de Inicio.
+        .background(AuroraBackground(intensity: 0.8))
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Theme.stroke))
     }
 
     private func dayCell(_ day: Date) -> some View {
@@ -292,10 +296,15 @@ struct MonthGrid: View {
             }
             .frame(maxWidth: .infinity, minHeight: 46)
             .foregroundStyle(isSel ? Theme.onInverse : Theme.textPrimary)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isSel ? Theme.inverse : (isToday ? Theme.fillStrong : Theme.fill.opacity(0.5)))
-            )
+            .background {
+                let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+                if isSel {
+                    shape.fill(Theme.inverse)
+                } else {
+                    shape.fill(.ultraThinMaterial)
+                        .overlay(shape.strokeBorder(isToday ? Theme.textPrimary.opacity(0.35) : Theme.stroke))
+                }
+            }
         }
         .buttonStyle(.plain)
     }

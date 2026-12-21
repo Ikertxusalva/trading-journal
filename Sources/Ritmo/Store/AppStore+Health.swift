@@ -55,15 +55,35 @@ extension AppStore {
             let wave = sin(Double(i) * 0.9)
             let sleep = 420 + Int(wave * 45) + (i % 7 == 1 ? -70 : 0) + (i == 0 ? 18 : 0)
             let steps = 7200 + Int(cos(Double(i) * 1.3) * 2600) + (i % 6 == 0 ? 2500 : 0)
-            days.append(HealthDay(date: d, steps: i == 0 ? 6420 : max(2100, steps), sleepMinutes: sleep,
-                                  activeKcal: 380 + Int(wave * 120) + (i % 2 == 0 ? 140 : 0),
-                                  restingHR: 56 + wave * 2.5 - (i == 0 ? 1.5 : 0),
-                                  hrv: 58 - wave * 7 + (i == 0 ? 6 : 0)))
+            var day = HealthDay(date: d, steps: i == 0 ? 6420 : max(2100, steps), sleepMinutes: sleep,
+                                activeKcal: 380 + Int(wave * 120) + (i % 2 == 0 ? 140 : 0),
+                                restingHR: 56 + wave * 2.5 - (i == 0 ? 1.5 : 0),
+                                hrv: 58 - wave * 7 + (i == 0 ? 6 : 0))
+            // Fases: ~15 % profundo, ~23 % REM, el resto ligero.
+            day.sleepDeep = Int(Double(sleep) * (0.15 + wave * 0.02))
+            day.sleepREM = Int(Double(sleep) * 0.23)
+            day.sleepCore = sleep - (day.sleepDeep ?? 0) - (day.sleepREM ?? 0)
+            day.sleepAwake = 12 + Int(abs(wave) * 18)
+            let bed = Calendar.app.date(bySettingHour: 23, minute: 10, second: 0, of: d.adding(days: -1))!
+                .addingTimeInterval(Double(Int(wave * 35) + (i % 7 == 1 ? 70 : 0)) * 60)
+            day.bedtime = bed
+            day.wakeTime = bed.addingTimeInterval(Double(sleep + (day.sleepAwake ?? 0)) * 60)
+            day.spo2 = 96.5 + wave * 0.8
+            day.respiratoryRate = 14.2 + wave * 0.6
+            day.wristTemp = 35.9 + sin(Double(i) * 0.4) * 0.18
+            day.heartAvg = 71 + wave * 4
+            day.heartMin = 50 + wave * 2
+            day.heartMax = 128 + Double(i % 3) * 18
+            day.walkingHR = 96 + wave * 3
+            day.hrRecovery = i % 2 == 0 ? 27 + wave * 4 : nil
+            days.append(day)
         }
         data.health = HealthSnapshot(updated: Date(), days: days,
                                      weightKg: data.bodyWeights.last?.kg ?? 77.8,
                                      weightDelta30: -0.6, vo2Max: 44.2,
-                                     source: HealthSnapshot.demoSource)
+                                     source: HealthSnapshot.demoSource,
+                                     devices: ["Apple Watch"],
+                                     heartEvents: HeartEvents(high: 1, low: 0, irregular: 0))
     }
 
     func readinessToday() -> Int? { data.health?.readiness(on: Date()) }

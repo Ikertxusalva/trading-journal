@@ -19,16 +19,14 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 20) {
                 topBar
                 captureBar
-                DateHeaderCard(selectedDate: $selectedDate, remaining: summary.remaining)
-                DayTimeline(items: store.agenda(on: selectedDate))
+                dayCard(summary)
+                habitStrip
                 agendaSection
                 if isToday, let next = store.nextUp() {
                     NextUpCard(item: next)
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
-                progressCard(summary)
                 WeeklyCard()
-                habitStrip
                 remindersCard
                 intentionCard
             }
@@ -119,7 +117,21 @@ struct HomeView: View {
 
     // MARK: Progreso
 
-    private func progressCard(_ s: AppStore.DaySummary) -> some View {
+    /// Calendario de la semana y progreso del día en una sola tarjeta aurora.
+    private func dayCard(_ s: AppStore.DaySummary) -> some View {
+        VStack(spacing: 16) {
+            DateHeaderCard(selectedDate: $selectedDate, remaining: s.remaining, framed: false)
+            Rectangle().fill(Theme.stroke).frame(height: 1)
+            progressContent(s)
+        }
+        .foregroundStyle(Theme.textPrimary)
+        .padding(16)
+        .background(AuroraBackground(intensity: 0.8))
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(Theme.stroke))
+    }
+
+    private func progressContent(_ s: AppStore.DaySummary) -> some View {
         VStack(spacing: 16) {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 10) {
@@ -173,11 +185,6 @@ struct HomeView: View {
                 }
             }
         }
-        .foregroundStyle(Theme.textPrimary)
-        .padding(18)
-        .background(AuroraBackground(intensity: 0.8))
-        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(Theme.stroke))
     }
 
     // MARK: Hábitos rápidos
@@ -274,6 +281,8 @@ struct HomeView: View {
 struct DateHeaderCard: View {
     @Binding var selectedDate: Date
     let remaining: Int
+    /// `false` cuando va dentro de otra tarjeta (Inicio): sin fondo ni borde propios.
+    var framed = true
     @State private var weekOffset = 0
     @EnvironmentObject var store: AppStore
 
@@ -336,10 +345,22 @@ struct DateHeaderCard: View {
             )
         }
         .foregroundStyle(Theme.textPrimary)
-        .padding(16)
-        .background(AuroraBackground(intensity: 0.8))
-        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Theme.stroke))
+        .modifier(AuroraFrame(enabled: framed))
+    }
+}
+
+private struct AuroraFrame: ViewModifier {
+    let enabled: Bool
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .padding(16)
+                .background(AuroraBackground(intensity: 0.8))
+                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Theme.stroke))
+        } else {
+            content
+        }
     }
 }
 
