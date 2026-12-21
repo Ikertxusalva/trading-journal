@@ -11,6 +11,37 @@ struct HealthDay: Codable, Hashable, Identifiable {
     var activeKcal: Int = 0
     var restingHR: Double? = nil
     var hrv: Double? = nil
+
+    // Sueño por fases (minutos), de la noche que termina este día.
+    var sleepDeep: Int? = nil
+    var sleepREM: Int? = nil
+    var sleepCore: Int? = nil
+    var sleepAwake: Int? = nil
+    var bedtime: Date? = nil
+    var wakeTime: Date? = nil
+
+    // Constantes nocturnas.
+    var spo2: Double? = nil              // %
+    var respiratoryRate: Double? = nil   // rpm
+    var wristTemp: Double? = nil         // °C (absoluta; se muestra frente a tu media)
+
+    // Corazón durante el día.
+    var heartAvg: Double? = nil
+    var heartMin: Double? = nil
+    var heartMax: Double? = nil
+    var walkingHR: Double? = nil
+    var hrRecovery: Double? = nil        // lpm que baja el pulso 1 min después de entrenar
+
+    /// ¿Hay fases de sueño (reloj o pulsera que las mida)?
+    var hasStages: Bool { (sleepDeep ?? 0) + (sleepREM ?? 0) + (sleepCore ?? 0) > 0 }
+}
+
+/// Avisos del corazón registrados por el reloj en los últimos 30 días.
+struct HeartEvents: Codable, Hashable {
+    var high = 0
+    var low = 0
+    var irregular = 0
+    var total: Int { high + low + irregular }
 }
 
 /// Instantánea de salud: últimos 30 días + valores más recientes.
@@ -21,6 +52,9 @@ struct HealthSnapshot: Codable, Hashable {
     var weightDelta30: Double? = nil
     var vo2Max: Double? = nil
     var source: String = "Salud"
+    /// Aparatos que han guardado sueño o pulso (Apple Watch, Garmin, Oura…).
+    var devices: [String]? = nil
+    var heartEvents: HeartEvents? = nil
 
     static let demoSource = "Datos de ejemplo"
 
@@ -51,6 +85,46 @@ struct HealthSnapshot: Codable, Hashable {
         }
         guard weight > 0 else { return nil }
         return Int((score / weight * 100).rounded())
+    }
+
+    /// Puntuación de sueño 0–100: duración (50), regularidad de la hora de
+    /// acostarse frente a la semana anterior (30) y despertares (20).
+    /// Estimación propia, inspirada en la de Apple.
+    func sleepScore(on date: Date) -> Int? {
+        guard let d = day(date), d.sleepMinutes > 0 else { return nil }
+        var score = min(1, Double(d.sleepMinutes) / 480) * 50
+        var weight = 50.0
+        if let bed = d.bedtime {
+            let prev = days.filter { $0.date < date.startOfDay && $0.date >= date.adding(days: -7) }
+                .compactMap(\.bedtime).map(Self.minutesAfterNoon)
+            if !prev.isEmpty {
+                let avg = prev.reduce(0, +) / Double(prev.count)
+                let diff = abs(Self.minutesAfterNoon(bed) - avg)
+                score += max(0, 1 - diff / 120) * 30   // 2 h de diferencia = 0
+                weight += 30
+            }
+        }
+        if let awake = d.sleepAwake {
+            score += max(0, 1 - Double(awake) / 60) * 20  // 1 h despierto = 0
+            weight += 20
+        }
+        return Int((score / weight * 100).rounded())
+    }
+
+    static func sleepScoreLabel(_ value: Int) -> String {
+        switch value {
+        case 85...: "Excelente"
+        case 70..<85: "Buena"
+        case 50..<70: "Regular"
+        default: "Baja"
+        }
+    }
+
+    /// Minutos desde las 12:00, para comparar horas de acostarse que cruzan medianoche.
+    static func minutesAfterNoon(_ date: Date) -> Double {
+        let c = Calendar.app.dateComponents([.hour, .minute], from: date)
+        let m = Double((c.hour ?? 0) * 60 + (c.minute ?? 0))
+        return m >= 720 ? m - 720 : m + 720
     }
 
     static func readinessLabel(_ value: Int) -> String {

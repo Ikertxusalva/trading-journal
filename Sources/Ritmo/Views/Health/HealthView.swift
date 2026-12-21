@@ -4,9 +4,15 @@ import Charts
 // MARK: - Salud (Cuerpo + DetoxM)
 
 enum HealthSection: String, CaseIterable, Identifiable {
-    case body, detox
+    case body, watch, detox
     var id: String { rawValue }
-    var title: String { self == .body ? "Cuerpo" : "DetoxM" }
+    var title: String {
+        switch self {
+        case .body: "Cuerpo"
+        case .watch: "Watch"
+        case .detox: "DetoxM"
+        }
+    }
 }
 
 struct HealthScreen: View {
@@ -30,6 +36,7 @@ struct HealthScreen: View {
                             }
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("health.section.\(s.rawValue)")
                 }
             }
             .padding(4)
@@ -42,6 +49,7 @@ struct HealthScreen: View {
 
             switch section {
             case .body: HealthBodyView()
+            case .watch: WatchView()
             case .detox: DetoxView()
             }
         }

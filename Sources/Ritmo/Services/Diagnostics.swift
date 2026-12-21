@@ -675,6 +675,28 @@ enum Diagnostics {
                  "Se obtuvo \(g.map(String.init) ?? "nada")")
         r.expect(b.map { $0 < 60 && $0 >= 0 } == true, "Dormir poco, VFC baja y pulso alto → preparación baja",
                  "Se obtuvo \(b.map(String.init) ?? "nada")")
+        // Sueño y corazón (Watch).
+        let bed = { (back: Int, h: Int, m: Int) in Calendar.app.date(bySettingHour: h, minute: m, second: 0, of: today.adding(days: -back - 1))! }
+        var regular = days.enumerated().map { i, d -> HealthDay in var x = d; x.bedtime = bed(10 - i, 23, 0); return x }
+        var night = HealthDay(date: today, steps: 0, sleepMinutes: 480)
+        night.bedtime = bed(0, 23, 10); night.sleepAwake = 5
+        night.sleepDeep = 80; night.sleepREM = 110; night.sleepCore = 290
+        let sGood = HealthSnapshot(days: regular + [night]).sleepScore(on: Date())
+        night.sleepMinutes = 300; night.bedtime = bed(0, 2, 30); night.sleepAwake = 70
+        let sBad = HealthSnapshot(days: regular + [night]).sleepScore(on: Date())
+        r.expect(sGood.map { $0 >= 90 } == true, "8 h, a la hora de siempre y sin despertares → sueño excelente",
+                 "Se obtuvo \(sGood.map(String.init) ?? "nada")")
+        r.expect(sBad.map { $0 < 50 } == true, "Poco sueño, acostarse tarde y despertares → sueño bajo",
+                 "Se obtuvo \(sBad.map(String.init) ?? "nada")")
+        r.expect(night.hasStages, "Se detectan las fases de sueño")
+        regular[0].sleepMinutes = 0
+        r.expect(HealthSnapshot(days: [regular[0]]).sleepScore(on: regular[0].date) == nil, "Sin sueño no hay puntuación")
+        r.equal(HealthSnapshot.minutesAfterNoon(bed(0, 1, 0)) > HealthSnapshot.minutesAfterNoon(bed(0, 23, 0)), true,
+                "La 1:00 cuenta como más tarde que las 23:00")
+        let oldDay = Data(#"{"date":0,"steps":100,"sleepMinutes":420,"activeKcal":50}"#.utf8)
+        r.expect((try? JSONDecoder().decode(HealthDay.self, from: oldDay))?.sleepDeep == nil,
+                 "Los datos de Salud guardados por versiones anteriores se siguen leyendo")
+
         r.equal(HealthSnapshot.readinessLabel(85), "Listo para apretar", "85 o más → «Listo para apretar»")
         r.equal(HealthSnapshot.readinessLabel(70), "Entreno moderado", "Entre 60 y 79 → «Entreno moderado»")
         r.equal(HealthSnapshot.readinessLabel(40), "Prioriza recuperar", "Menos de 60 → «Prioriza recuperar»")
