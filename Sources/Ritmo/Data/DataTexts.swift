@@ -6,6 +6,10 @@ import Foundation
 // en un solo sitio, para poder cambiarlos sin tocar la lógica.
 // La app nunca dice «nube»: dice «tu cuenta». Las copias diarias están en
 // Archivos → En mi iPhone → Life OS → Copias; en Ajustes la sección es «Copia de seguridad».
+//
+// Los textos sin marca son los aprobados por el fundador (redactados por dev-ux).
+// Los marcados `// TEXTO PROVISIONAL` los redactó dev-mobile y falta sustituirlos
+// por el texto aprobado.
 
 enum DataTexts {
     // MARK: Sincronización
@@ -19,9 +23,7 @@ enum DataTexts {
 
     // MARK: Versión más nueva en tu cuenta (A5)
 
-    // TEXTO PROVISIONAL
     static let pauseCardLabel = "SINCRONIZACIÓN EN PAUSA"
-    // TEXTO PROVISIONAL
     static let pauseCardTitle = "Actualiza Life OS"
     // TEXTO PROVISIONAL
     static func updateMessage(remoteApp: String?, localApp: String) -> String {
@@ -29,24 +31,19 @@ enum DataTexts {
             ?? "Tu cuenta tiene datos de una versión más nueva de Life OS (aquí \(localApp))."
         return remote + " Hasta que actualices no se toca tu cuenta; lo que hagas se guarda en este iPhone."
     }
-    // TEXTO PROVISIONAL
     static let pauseHowTo = "Cómo actualizar"
-    // TEXTO PROVISIONAL
     static let pauseNotNow = "Ahora no"
     // TEXTO PROVISIONAL
     static let pauseHowToMessage = "Instala la última versión de Life OS en este iPhone, igual que la instalaste "
         + "(la .ipa más reciente con Sideloadly o AltStore). Tus datos se quedan en el iPhone y la sincronización "
         + "se reanuda sola al abrir la app actualizada."
-    // TEXTO PROVISIONAL
     static let pauseSettingsStatus = "En pausa: actualiza Life OS para sincronizar"
-    // TEXTO PROVISIONAL
     static let pauseAlertTitle = "Actualiza Life OS"
     // TEXTO PROVISIONAL
     static let ok = "Vale"
 
     // MARK: Elementos sueltos ilegibles (A4)
 
-    // TEXTO PROVISIONAL
     static func droppedItems(_ n: Int) -> String {
         n == 1 ? "No se pudo abrir 1 elemento. El resto de tus datos está bien."
                : "No se pudieron abrir \(n) elementos. El resto de tus datos está bien."
@@ -76,7 +73,6 @@ enum DataTexts {
 
     // MARK: Archivo dañado (A4)
 
-    // TEXTO PROVISIONAL
     static let recoveryTitle = "No se pudieron leer tus datos"
     // TEXTO PROVISIONAL
     static func recoveryMessage(setAsideName: String) -> String {
@@ -90,11 +86,8 @@ enum DataTexts {
     static let recoveryRetry = "Volver a intentarlo"
     // TEXTO PROVISIONAL
     static func recoveryRestoreLatest(_ day: String) -> String { "Restaurar la copia del \(day)" }
-    // TEXTO PROVISIONAL
     static let recoveryFromAccount = "Descargar desde tu cuenta"
-    // TEXTO PROVISIONAL
     static let recoveryPickFile = "Buscar en Archivos…"
-    // TEXTO PROVISIONAL
     static let recoveryStartFresh = "Empezar de cero"
     // TEXTO PROVISIONAL
     static let recoveryStartFreshConfirmTitle = "¿Empezar de cero?"
@@ -103,7 +96,6 @@ enum DataTexts {
     // TEXTO PROVISIONAL
     static let recoveryStartFreshConfirmMessageSignedIn = "Life OS se abrirá sin datos. El archivo dañado sigue en Copias. "
         + "Para no vaciar tu cuenta, la sincronización se desactiva en este iPhone (puedes volver a activarla en Ajustes → Cuenta)."
-    // TEXTO PROVISIONAL
     static let recoveryPickFileInvalid = "Ese archivo no es una copia de Life OS que se pueda abrir."
     // TEXTO PROVISIONAL
     static let recoveryNoAccount = "No hay ninguna sesión iniciada."
