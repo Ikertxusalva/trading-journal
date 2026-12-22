@@ -250,6 +250,7 @@ struct AccountSection: View {
     @State private var showPausedAlert = false
     @State private var showHowTo = false
     @State private var showConflict = false
+    @State private var showConflictAlert = false
 
     private var syncStatus: String {
         if store.syncState.running { return "Sincronizando…" }
@@ -277,14 +278,19 @@ struct AccountSection: View {
                         if store.syncState.paused != nil {
                             Button(DataTexts.pauseHowTo) { showHowTo = true }
                         } else if store.syncState.conflict != nil {
-                            Button(DataTexts.conflictChoose) { showConflict = true }
+                            Button(DataTexts.conflictCompare) { showConflict = true }
                                 .accessibilityIdentifier("settings.syncConflict")
                         } else {
                             Button("Sincronizar ahora") {
                                 Task {
+                                    let hadConflict = store.syncState.conflict != nil
                                     await store.syncNow()
-                                    if store.syncState.paused != nil { showPausedAlert = true }
-                                    if store.syncState.conflict != nil { showConflict = true }
+                                    if store.syncState.paused != nil {
+                                        showPausedAlert = true
+                                    } else if !hadConflict && store.syncState.conflict != nil {
+                                        // Solo si el conflicto se detecta al pulsar «Sincronizar ahora».
+                                        showConflictAlert = true
+                                    }
                                 }
                             }
                             .disabled(store.syncState.running)
@@ -320,6 +326,12 @@ struct AccountSection: View {
             Text(DataTexts.pauseAlertMessage)
         }
         .sheet(isPresented: $showHowTo) { HowToUpdateSheet() }
+        .alert(DataTexts.conflictAlertTitle, isPresented: $showConflictAlert) {
+            Button(DataTexts.conflictCompare) { showConflict = true }
+            Button(DataTexts.conflictAlertLater, role: .cancel) {}
+        } message: {
+            Text(DataTexts.conflictAlertMessage)
+        }
         .sheet(isPresented: $showConflict) { SyncConflictSheet() }
     }
 }

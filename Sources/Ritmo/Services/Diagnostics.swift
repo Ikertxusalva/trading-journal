@@ -131,6 +131,9 @@ enum Diagnostics {
         }
         if let conflict = store.syncState.conflict {
             r.info("Sincronización", DataTexts.conflictStatus(conflict), warning: true)
+        } else if let outcome = store.syncEnvironment?.ledger.conflictOutcome,
+                  outcome.date > Date().addingTimeInterval(-30 * 24 * 3600) {
+            r.info("Sincronización", DataTexts.conflictOutcomeStatus(outcome))
         }
         let d = store.data
         r.info("Contenido", "\(d.events.count) eventos · \(d.reminders.count) recordatorios · \(d.habits.count) hábitos · "
@@ -1801,6 +1804,8 @@ enum Diagnostics {
         func savedName(_ url: URL?) -> String? {
             url.flatMap { try? Data(contentsOf: $0) }.flatMap { AppData.decodeReporting($0, dateStrategy: .iso8601)?.0.userName }
         }
+        let cal = Calendar.app
+        let saved1105 = cal.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 11, minute: 5))!
         func conflicted(_ sub: String) -> (AppStore, FakeSyncTransport, URL) {
             let base = dir.appendingPathComponent(sub)
             let fake = FakeSyncTransport()
@@ -1810,6 +1815,7 @@ enum Diagnostics {
             other.userName = "Desde el iPad"
             other.habits = [Habit(name: "Correr"), Habit(name: "Leer")]
             fake.setRemote(other, stamp: "s1", device: "iPad de prueba")
+            fake.remote?.updatedAt = saved1105
             return (s, fake, base)
         }
 
@@ -1822,9 +1828,10 @@ enum Diagnostics {
                  "Con cambios aquí y en tu cuenta no se sube nada: tu cuenta queda igual", "subidas \(fake.uploads.count)")
         r.equal(s.data.userName, "Cambio aquí", "Ni se baja: tus datos de aquí siguen igual")
         r.expect(s.syncState.conflict?.remoteStamp == "s1" && s.syncState.conflict?.remoteDevice == "iPad de prueba"
-                 && s.syncState.error == nil,
-                 "La sincronización queda en pausa preguntando qué versión conservar")
-        r.expect(copies(Backup.replacedAccountPrefix, base).isEmpty && copies(Backup.beforeSyncPrefix, base).isEmpty,
+                 && s.syncState.error == nil && s.showsSyncConflictCard,
+                 "La sincronización queda en pausa y Inicio pregunta qué versión conservar")
+        r.expect(copies(Backup.discardedAccountPrefix, base).isEmpty && copies(Backup.discardedDevicePrefix, base).isEmpty
+                 && copies(Backup.beforeSyncPrefix, base).isEmpty,
                  "Hasta que eliges no se guarda ni se sustituye nada")
         let since = s.syncState.conflict?.since
         s.data.userName = "Sigo usando la app"
@@ -1840,45 +1847,102 @@ enum Diagnostics {
         r.expect(v?.thisDevice.habits == 1 && v?.account.habits == 2 && v?.account.device == "iPad de prueba"
                  && v?.thisDevice.date != nil && v?.thisDevice.date == ledger.unsyncedSince,
                  "La pregunta enseña las dos versiones: primer cambio sin subir, dispositivo y lo que tiene cada una")
-        let t = Calendar.app.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 9, minute: 2))!
-        r.equal(DataTexts.conflictAccountDetail(SyncVersionSummary(date: t, device: "iPad de Ana", events: 3, habits: 1, sessions: 0)),
-                "Desde iPad de Ana, el 21 dic a las 09:02 · 3 eventos, 1 hábito, 0 entrenos",
-                "La versión de tu cuenta dice desde qué dispositivo y cuándo")
-        r.equal(DataTexts.conflictThisDeviceDetail(SyncVersionSummary(date: t, device: nil, events: 1, habits: 2, sessions: 5)),
-                "Cambios desde el 21 dic a las 09:02 · 1 evento, 2 hábitos, 5 entrenos",
-                "La de este iPhone, desde cuándo hay cambios sin subir")
-        r.equal(DataTexts.conflictStatus(SyncConflict(remoteStamp: "x", remoteDevice: "iPad de Ana", remoteDate: t, since: t)),
-                "En pausa desde el 21 dic 09:02: hay cambios aquí y en tu cuenta (desde iPad de Ana); falta elegir qué versión conservar",
+        s.syncState.paused = SyncPause(remoteFormat: 9, remoteApp: "9.0")
+        r.expect(!s.showsSyncConflictCard, "Si además hay que actualizar Life OS, solo se muestra «Actualiza Life OS»")
+        s.syncState.paused = nil
+
+        // Textos con fechas reales.
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 11, minute: 7))!
+        let at1042 = cal.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 10, minute: 42))!
+        let yesterday2210 = cal.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 22, minute: 10))!
+        let dec18 = cal.date(from: DateComponents(year: 2026, month: 12, day: 18, hour: 9, minute: 30))!
+        r.expect(DataTexts.dayAtTime(at1042, now: now) == "hoy a las 10:42" && DataTexts.dayAtTime(yesterday2210, now: now) == "ayer a las 22:10"
+                 && DataTexts.dayAtTime(dec18, now: now) == "el 18 dic a las 9:30",
+                 "Las horas se dicen «hoy a las 10:42», «ayer a las 22:10», «el 18 dic a las 9:30»")
+        r.equal(DataTexts.conflictThisDeviceWhen(at1042, now: now), "Cambios desde hoy a las 10:42", "«Este iPhone» dice desde cuándo hay cambios")
+        r.equal(DataTexts.conflictAccountWhen(device: "iPhone de Iker", date: saved1105, thisDevice: "iPhone 15", now: now),
+                "Guardada desde iPhone de Iker hoy a las 11:05", "«Tu cuenta» dice desde qué dispositivo y cuándo se guardó")
+        r.equal(DataTexts.conflictAccountWhen(device: "iPhone de Iker", date: saved1105, thisDevice: "iPhone de Iker", now: now),
+                "Guardada desde otro dispositivo (iPhone de Iker) hoy a las 11:05",
+                "Si el otro dispositivo se llama igual que este, dice «otro dispositivo»")
+        r.equal(DataTexts.conflictSpoken(keep: DataTexts.conflictKeepThisDevice, when: "Cambios desde hoy a las 10:42",
+                                         events: 34, habits: 6, sessions: 52),
+                "Quedarme con la de este iPhone. Cambios desde hoy a las 10:42. 34 eventos, 6 hábitos y 52 entrenos.",
+                "VoiceOver lee cada versión como un solo botón")
+        r.equal(DataTexts.conflictConfirmThisDeviceMessage(device: "iPhone de Iker", date: saved1105, now: now),
+                "Tu cuenta y tus otros dispositivos pasarán a tener los datos de este iPhone. La versión de tu cuenta (iPhone de Iker, hoy a las 11:05) se guarda en Copias.",
+                "La confirmación de «Este iPhone» dice qué versión de tu cuenta se guarda")
+        r.equal(DataTexts.conflictConfirmAccountMessage(since: at1042, now: now),
+                "Este iPhone pasará a tener los datos de tu cuenta. Lo que cambiaste aquí desde hoy a las 10:42 se guarda en Copias.",
+                "La confirmación de «Tu cuenta» dice desde cuándo son los cambios que se guardan")
+        r.equal(DataTexts.conflictStatus(SyncConflict(remoteStamp: "x", remoteDevice: "iPhone de Iker", remoteDate: saved1105,
+                                                      localSince: at1042, since: now)),
+                "En pausa desde el 21 dic 11:07: cambios en este iPhone (desde 10:42) y en tu cuenta (iPhone de Iker, 11:05)",
                 "Diagnóstico dice que la sincronización espera a que elijas")
+        r.equal(DataTexts.conflictOutcomeStatus(SyncConflictOutcome(date: cal.date(bySettingHour: 11, minute: 20, second: 0, of: now)!,
+                                                                    choice: .thisDevice,
+                                                                    copyName: "LifeOS-descartada-cuenta-2026-12-21-1105.json")),
+                "Sincronizado · el 21 dic 11:20 elegiste la versión de este iPhone; la otra está en Copias como LifeOS-descartada-cuenta-2026-12-21-1105.json",
+                "Después, Diagnóstico dice qué elegiste y dónde está la otra")
 
         // Si tu cuenta vuelve a cambiar mientras esperas, se pregunta por la más reciente.
         var third = AppData()
         third.userName = "Otra vez desde el iPad"
         fake.setRemote(third, stamp: "s2", device: "iPad de prueba")
+        fake.remote?.updatedAt = saved1105
         await s.syncNow()
         r.expect(s.syncState.conflict?.remoteStamp == "s2" && s.syncState.conflict?.since == since && fake.uploads.isEmpty,
                  "Si tu cuenta vuelve a cambiar mientras esperas, la pregunta enseña su versión más reciente")
 
+        // Al elegir, si tu cuenta cambió desde que se hizo la pregunta, no se aplica nada.
+        var fourth = AppData()
+        fourth.userName = "Justo ahora desde el iPad"
+        fake.setRemote(fourth, stamp: "s3", device: "iPad de prueba")
+        fake.remote?.updatedAt = saved1105
+        let changed = await s.resolveSyncConflict(keeping: .thisDevice)
+        r.expect(changed == .accountChanged && fake.uploads.isEmpty && s.syncState.conflict?.remoteStamp == "s3"
+                 && copies(Backup.discardedAccountPrefix, base).isEmpty,
+                 "Si tu cuenta cambia justo al elegir, no se aplica nada y la pregunta enseña la versión nueva")
+
+        // Sin conexión al elegir «Este iPhone»: no se cambia nada.
+        fake.uploadFailures = 1
+        let offline = await s.resolveSyncConflict(keeping: .thisDevice)
+        r.expect(offline == .failed(DataTexts.conflictOffline) && fake.remote?.stamp == "s3" && fake.uploads.isEmpty
+                 && ledger.stamp == "s0" && s.syncState.conflict != nil && s.data.userName == "Sigo usando la app",
+                 "Sin conexión, «Este iPhone» no cambia nada: tu cuenta, la marca y la pregunta siguen igual")
+
         // «Este iPhone»: tu cuenta va a Copias y se sube lo de aquí.
         let accountNow = fake.remote?.payload
         let keepHere = await s.resolveSyncConflict(keeping: .thisDevice)
-        let kept = copies(Backup.replacedAccountPrefix, base)
-        r.expect(keepHere == nil && kept.count == 1 && kept.first.flatMap { try? Data(contentsOf: $0) } == accountNow,
-                 "«Este iPhone»: antes se guarda en Copias la versión de tu cuenta", "\(kept.map(\.lastPathComponent))")
+        let kept = copies(Backup.discardedAccountPrefix, base)
+        r.expect(keepHere == .done && kept.contains { $0.lastPathComponent.hasPrefix("LifeOS-descartada-cuenta-2026-12-21-1105") }
+                 && kept.contains { (try? Data(contentsOf: $0)) == accountNow },
+                 "«Este iPhone»: antes se guarda tu cuenta en Copias como LifeOS-descartada-cuenta-AAAA-MM-DD-HHMM.json",
+                 "\(kept.map(\.lastPathComponent))")
         r.expect(name(fake.uploads.last) == "Sigo usando la app" && fake.uploads.count == 1 && s.syncState.conflict == nil
-                 && !ledger.dirty && ledger.conflictPayload == nil,
+                 && !ledger.dirty && ledger.conflictPayload == nil && ledger.stamp == fake.remote?.stamp,
                  "Y se sube lo de este iPhone, con lo que cambiaste mientras esperabas")
+        r.expect(ledger.conflictOutcome?.choice == .thisDevice
+                 && kept.map(\.lastPathComponent).contains(ledger.conflictOutcome?.copyName ?? "-")
+                 && s.toast?.message == DataTexts.conflictKeptThisDevice,
+                 "Se avisa «Te has quedado con la de este iPhone» y Diagnóstico recuerda la elección y la copia")
 
         // «Tu cuenta»: lo de aquí va a Copias y se aplica la versión de tu cuenta.
         let (a, af, abase) = conflicted("cuenta")
         await a.syncNow()
+        af.failures = 1
+        let offlineAccount = await a.resolveSyncConflict(keeping: .account)
+        r.expect(offlineAccount == .failed(DataTexts.conflictOffline) && a.data.userName == "Cambio aquí"
+                 && a.syncState.conflict != nil && copies(Backup.discardedDevicePrefix, abase).isEmpty,
+                 "Sin conexión, «Tu cuenta» no cambia nada (ni guarda copias a medias)")
         let keepAccount = await a.resolveSyncConflict(keeping: .account)
-        let savedHere = copies(Backup.beforeSyncPrefix, abase)
-        r.expect(keepAccount == nil && savedHere.count == 1 && savedName(savedHere.first) == "Cambio aquí",
-                 "«Tu cuenta»: antes se guarda en Copias lo de este iPhone", "\(savedHere.map(\.lastPathComponent))")
+        let savedHere = copies(Backup.discardedDevicePrefix, abase)
+        r.expect(keepAccount == .done && savedHere.count == 1 && savedName(savedHere.first) == "Cambio aquí",
+                 "«Tu cuenta»: antes se guarda lo de aquí en Copias como LifeOS-descartada-este-iPhone-…",
+                 "\(savedHere.map(\.lastPathComponent))")
         r.expect(a.data.userName == "Desde el iPad" && a.data.habits.count == 2 && af.uploads.isEmpty
                  && a.syncState.conflict == nil && a.syncEnvironment?.ledger.dirty == false
-                 && a.syncEnvironment?.ledger.stamp == "s1",
+                 && a.syncEnvironment?.ledger.stamp == "s1" && a.toast?.message == DataTexts.conflictKeptAccount,
                  "Y se aplica la versión de tu cuenta sin subir nada", a.data.userName)
 
         // Si la otra versión no se puede guardar en Copias, no se aplica nada.
@@ -1890,10 +1954,34 @@ enum Diagnostics {
         fm.createFile(atPath: copiesPath.path, contents: Data())
         let failAccount = await f.resolveSyncConflict(keeping: .account)
         let failHere = await f.resolveSyncConflict(keeping: .thisDevice)
-        r.expect(failAccount == DataTexts.conflictCopyFailed && failHere == DataTexts.conflictCopyFailed
+        r.expect(failAccount == .failed(DataTexts.conflictCopyFailed) && failHere == .failed(DataTexts.conflictCopyFailed)
                  && f.data.userName == "Cambio aquí" && f.syncState.conflict != nil && ff.uploads.isEmpty,
                  "Si la otra versión no se puede guardar en Copias, no se aplica nada y la pregunta sigue",
-                 "\(failAccount ?? "aplicado"), \(failHere ?? "aplicado"), \(f.data.userName), subidas \(ff.uploads.count)")
+                 "\(failAccount), \(failHere), \(f.data.userName), subidas \(ff.uploads.count)")
+
+        // Dos versiones descartadas del mismo minuto no se pisan.
+        let same = dir.appendingPathComponent("mismo-minuto")
+        let n1 = try? Backup.writeSnapshot(Data("{}".utf8), prefix: Backup.discardedAccountPrefix, in: same,
+                                           now: saved1105, timeFormat: "HHmm")
+        let n2 = try? Backup.writeSnapshot(Data("{}".utf8), prefix: Backup.discardedAccountPrefix, in: same,
+                                           now: saved1105, timeFormat: "HHmm")
+        r.expect(n1?.lastPathComponent == "LifeOS-descartada-cuenta-2026-12-21-1105.json"
+                 && n2?.lastPathComponent == "LifeOS-descartada-cuenta-2026-12-21-1105-2.json",
+                 "Dos versiones descartadas del mismo minuto tienen nombre propio",
+                 "\(n1?.lastPathComponent ?? "-"), \(n2?.lastPathComponent ?? "-")")
+
+        // Las versiones descartadas no se borran solas: ni al pasar de 10 ni con la rotación diaria.
+        let kept12 = dir.appendingPathComponent("descartadas")
+        for i in 0..<12 {
+            try? Backup.writeSnapshot(Data("{\"n\":\(i)}".utf8), prefix: Backup.discardedAccountPrefix, in: kept12,
+                                      keep: Backup.keepDiscarded, now: saved1105.addingTimeInterval(Double(i) * 60),
+                                      timeFormat: "HHmm")
+        }
+        for back in 0..<3 {
+            try? Backup.write(Data("{}".utf8), to: kept12, keep: 1, includeLatest: false, now: saved1105.adding(days: -back))
+        }
+        r.equal(Backup.snapshots(prefix: Backup.discardedAccountPrefix, in: kept12).count, 12,
+                "Las versiones descartadas no se borran solas (ni al pasar de 10 ni con la rotación diaria)")
 
         // Tu cuenta cambió solo de marca (mismo contenido que se conocía): no se pregunta.
         let m = FakeSyncTransport()
@@ -2188,8 +2276,8 @@ enum Diagnostics {
         fake.setRemote(other, stamp: "s1")
         let replaced = fake.remote?.payload
         await s.syncNow()
-        await s.resolveSyncConflict(keeping: .thisDevice)
-        let saved = copies(Backup.replacedAccountPrefix, conflictDir)
+        _ = await s.resolveSyncConflict(keeping: .thisDevice)
+        let saved = copies(Backup.discardedAccountPrefix, conflictDir)
         r.expect(saved.count == 1 && saved.first.flatMap { try? Data(contentsOf: $0) } == replaced,
                  "Si se sustituye la versión de tu cuenta, antes se guarda en Copias", "\(saved.map(\.lastPathComponent))")
         // Otro conflicto: la primera copia no se pisa.
@@ -2197,8 +2285,8 @@ enum Diagnostics {
         other.userName = "Otro más"
         fake.setRemote(other, stamp: "s2")
         await s.syncNow()
-        await s.resolveSyncConflict(keeping: .thisDevice)
-        r.equal(copies(Backup.replacedAccountPrefix, conflictDir).count, 2, "Cada copia de tu cuenta sustituida tiene nombre propio y no pisa la anterior")
+        _ = await s.resolveSyncConflict(keeping: .thisDevice)
+        r.equal(copies(Backup.discardedAccountPrefix, conflictDir).count, 2, "Cada copia de tu cuenta sustituida tiene nombre propio y no pisa la anterior")
 
         // Al bajar, lo de aquí se guarda antes, también con nombre propio.
         let downDir = dir.appendingPathComponent("bajada")
@@ -2409,6 +2497,8 @@ final class FakeSyncTransport: SyncTransport {
     var failures = 0
     /// La subida llega al servidor pero la respuesta se pierde (una vez).
     var loseNextResponse = false
+    /// Las siguientes `uploadFailures` subidas no llegan al servidor (sin conexión).
+    var uploadFailures = 0
     private var counter = 0
 
     func setRemote(_ data: AppData, stamp: String, device: String? = nil) {
@@ -2427,6 +2517,10 @@ final class FakeSyncTransport: SyncTransport {
     }
 
     func upload(_ payload: Data, userID: String, device: String, token: String) async throws -> String {
+        if uploadFailures > 0 {
+            uploadFailures -= 1
+            throw URLError(.notConnectedToInternet)
+        }
         uploads.append(payload)
         if let hook = duringUpload { duringUpload = nil; await hook() }
         if let hook = everyUpload { await hook() }

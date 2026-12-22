@@ -34,7 +34,24 @@ struct SyncConflict: Equatable {
 }
 
 /// Qué versión conservar en un conflicto.
-enum SyncConflictChoice: Equatable { case thisDevice, account }
+enum SyncConflictChoice: String, Equatable { case thisDevice, account }
+
+/// Resultado de elegir: se aplica entera o no se aplica.
+enum SyncConflictResult: Equatable {
+    case done
+    /// Tu cuenta volvió a cambiar: la pregunta enseña la versión nueva y no se aplicó nada.
+    case accountChanged
+    /// No se aplicó nada (sin conexión, error del servidor o sin poder escribir en Copias).
+    case failed(String)
+}
+
+/// Lo que elegiste en el último conflicto (para Diagnóstico).
+struct SyncConflictOutcome: Equatable {
+    var date: Date
+    var choice: SyncConflictChoice
+    /// Nombre en Copias de la versión que no elegiste.
+    var copyName: String
+}
 
 /// Lo que se muestra de cada versión en la pregunta.
 struct SyncVersionSummary: Equatable {
@@ -205,6 +222,21 @@ final class SyncLedger {
         }
     }
 
+    /// Lo que elegiste en el último conflicto.
+    var conflictOutcome: SyncConflictOutcome? {
+        get {
+            guard let raw = get(AppStore.SyncKey.outcomeChoice) as? String, let choice = SyncConflictChoice(rawValue: raw),
+                  let date = get(AppStore.SyncKey.outcomeDate) as? Double,
+                  let name = get(AppStore.SyncKey.outcomeCopy) as? String else { return nil }
+            return SyncConflictOutcome(date: Date(timeIntervalSinceReferenceDate: date), choice: choice, copyName: name)
+        }
+        set {
+            put(newValue?.choice.rawValue, AppStore.SyncKey.outcomeChoice)
+            put(newValue?.date.timeIntervalSinceReferenceDate, AppStore.SyncKey.outcomeDate)
+            put(newValue?.copyName, AppStore.SyncKey.outcomeCopy)
+        }
+    }
+
     /// «Ahora no» en la tarjeta de Inicio la oculta hasta esta fecha.
     var pauseCardHiddenUntil: Date? {
         get { (get(AppStore.SyncKey.pauseCardHiddenUntil) as? Double).map { Date(timeIntervalSince1970: $0) } }
@@ -214,6 +246,7 @@ final class SyncLedger {
     /// Olvida la cuenta (cerrar sesión, cambiar de cuenta…).
     func forgetAccount() {
         stamp = nil; digest = nil; user = nil; lastSync = nil; pause = nil; pauseCardHiddenUntil = nil; conflict = nil
+        conflictOutcome = nil
     }
 }
 
@@ -287,6 +320,9 @@ extension AppStore {
         static let conflictLocalSince = "sync.conflictLocalSince"
         static let conflictSince = "sync.conflictSince"
         static let conflictPayload = "cuenta-en-conflicto.json"
+        static let outcomeChoice = "sync.conflictOutcomeChoice"
+        static let outcomeDate = "sync.conflictOutcomeDate"
+        static let outcomeCopy = "sync.conflictOutcomeCopy"
     }
 
     /// Versión de Life OS (CFBundleShortVersionString).
@@ -630,44 +666,101 @@ extension AppStore {
         return (here, there)
     }
 
-    /// Conserva la versión elegida. La otra se guarda antes en Copias con nombre propio;
-    /// si no se puede guardar, no se aplica nada. Devuelve el error para mostrar, o nil.
-    @discardableResult
-    func resolveSyncConflict(keeping choice: SyncConflictChoice) async -> String? {
-        guard let env = syncEnvironment, let conflict = env.ledger.conflict,
-              let payload = env.ledger.conflictPayload else { return nil }
-        let ledger = env.ledger
-        guard let dir = localBackupDirectory else { return DataTexts.conflictCopyFailed }
-        switch choice {
-        case .thisDevice:
-            // La versión de tu cuenta va a Copias; luego se sube la de aquí.
-            guard (try? Backup.writeSnapshot(payload, prefix: Backup.replacedAccountPrefix, in: dir)) != nil else {
-                return DataTexts.conflictCopyFailed
-            }
-            ledger.stamp = conflict.remoteStamp
-            ledger.digest = SyncService.digest(payload)
-            if !ledger.dirty { ledger.dirty = true }
-            setSyncConflict(nil, env)
-            show(DataTexts.conflictKeptThisDevice, icon: "iphone")
-        case .account:
-            guard let fresh = SyncService.merged(remote: payload, keepingDeviceFieldsOf: data) else {
-                return DataTexts.conflictCopyFailed
-            }
-            // Lo de este iPhone va a Copias; luego se aplica la versión de tu cuenta.
-            guard let raw = Backup.encode(data),
-                  (try? Backup.writeSnapshot(raw, prefix: Backup.beforeSyncPrefix, in: dir)) != nil else {
-                return DataTexts.conflictCopyFailed
-            }
-            applyRemote(Self.keepingAutomaticState(of: data, in: fresh), keepLocalCopy: false, notice: nil)
-            rollOverReminders()
-            ledger.stamp = conflict.remoteStamp
-            ledger.digest = SyncService.digest(payload)
-            ledger.dirty = false
-            setSyncConflict(nil, env)
-            show(DataTexts.conflictKeptAccount, icon: "arrow.triangle.2.circlepath")
+    /// Conserva la versión elegida, entera o nada:
+    /// 1. vuelve a leer tu cuenta; si cambió desde que se hizo la pregunta, la pregunta pasa a
+    ///    la versión nueva y no se aplica nada (`.accountChanged`);
+    /// 2. guarda la otra versión en Copias (`LifeOS-descartada-…`, con la fecha de esa versión);
+    ///    si no se puede, no se aplica nada;
+    /// 3. «Este iPhone» sube lo de aquí (si falla la subida, tu cuenta y la marca de este iPhone
+    ///    siguen como estaban); «Tu cuenta» aplica la versión leída en el paso 1.
+    func resolveSyncConflict(keeping choice: SyncConflictChoice, now: Date = Date()) async -> SyncConflictResult {
+        guard let env = syncEnvironment, env.ledger.conflict != nil else { return .done }
+        // No a la vez que una sincronización.
+        let end = Date().addingTimeInterval(10)
+        while syncState.running && Date() < end { try? await Task.sleep(nanoseconds: 20_000_000) }
+        guard !syncState.running else { return .failed(DataTexts.conflictFailed) }
+        syncState.running = true
+        let result = await applyConflictChoice(choice, env, now: now)
+        syncState.running = false
+        if result == .done, syncAgain || env.ledger.dirty {
+            syncAgain = false
+            await syncNow()
         }
-        await syncNow()
-        return nil
+        return result
+    }
+
+    private func applyConflictChoice(_ choice: SyncConflictChoice, _ env: SyncEnvironment, now: Date) async -> SyncConflictResult {
+        let ledger = env.ledger
+        guard let conflict = ledger.conflict else { return .done }
+        guard let dir = localBackupDirectory else { return .failed(DataTexts.conflictCopyFailed) }
+        guard let account = await env.account() else { return .failed(DataTexts.conflictFailed) }
+        do {
+            guard let remote = try await env.transport.fetch(userID: account.userID, token: account.accessToken) else {
+                return .failed(DataTexts.conflictFailed)
+            }
+            let info = SyncService.formatInfo(of: remote.payload)
+            if info.format > AppData.currentFormatVersion {
+                // Hay que actualizar antes de poder comparar.
+                setSyncPause(SyncPause(remoteFormat: info.format, remoteApp: info.app), env)
+                return .accountChanged
+            }
+            guard remote.stamp == conflict.remoteStamp else {
+                setSyncConflict(remote, env)
+                return .accountChanged
+            }
+            switch choice {
+            case .thisDevice:
+                guard let payload = SyncService.payload(data, appVersion: env.appVersion) else {
+                    return .failed(DataTexts.conflictFailed)
+                }
+                let digest = SyncService.digest(payload)
+                let editsAtStart = ledger.userEdits
+                guard let copy = try? Backup.writeSnapshot(remote.payload, prefix: Backup.discardedAccountPrefix, in: dir,
+                                                           keep: Backup.keepDiscarded, now: remote.updatedAt,
+                                                           timeFormat: "HHmm") else {
+                    return .failed(DataTexts.conflictCopyFailed)
+                }
+                // Si se pierde la respuesta, la próxima sincronización lo reconoce (I2).
+                ledger.pendingUploadDigest = digest
+                ledger.editsAtPendingUpload = editsAtStart
+                let stamp = try await env.transport.upload(payload, userID: account.userID,
+                                                           device: env.device, token: account.accessToken)
+                ledger.pendingUploadDigest = nil
+                ledger.editsAtPendingUpload = nil
+                ledger.stamp = stamp
+                ledger.digest = digest
+                ledger.dirty = ledger.userEdits != editsAtStart
+                keepAccountCopyOnNextUpload = false
+                finishConflict(choice, copy: copy, env, now: now)
+                show(DataTexts.conflictKeptThisDevice)
+            case .account:
+                guard let fresh = SyncService.merged(remote: remote.payload, keepingDeviceFieldsOf: data),
+                      let raw = Backup.encode(data) else { return .failed(DataTexts.conflictFailed) }
+                guard let copy = try? Backup.writeSnapshot(raw, prefix: Backup.discardedDevicePrefix, in: dir,
+                                                           keep: Backup.keepDiscarded, now: ledger.localModified ?? now,
+                                                           timeFormat: "HHmm") else {
+                    return .failed(DataTexts.conflictCopyFailed)
+                }
+                applyRemote(Self.keepingAutomaticState(of: data, in: fresh), keepLocalCopy: false, notice: nil)
+                rollOverReminders()
+                ledger.stamp = remote.stamp
+                ledger.digest = SyncService.digest(remote.payload)
+                ledger.dirty = false
+                finishConflict(choice, copy: copy, env, now: now)
+                show(DataTexts.conflictKeptAccount)
+            }
+            return .done
+        } catch {
+            return .failed(error is URLError ? DataTexts.conflictOffline : DataTexts.conflictFailed)
+        }
+    }
+
+    private func finishConflict(_ choice: SyncConflictChoice, copy: URL, _ env: SyncEnvironment, now: Date) {
+        setSyncConflict(nil, env)
+        env.ledger.conflictOutcome = SyncConflictOutcome(date: now, choice: choice, copyName: copy.lastPathComponent)
+        env.ledger.lastSync = now
+        syncState.lastSync = now
+        syncState.error = nil
     }
 
     /// La tarjeta «Sincronización en pausa» de Inicio (salvo si pulsaste «Ahora no» hace menos de 24 h).
@@ -702,5 +795,10 @@ extension AppStore {
     }
 
     /// Tarjeta «Elige qué versión conservar» en Inicio.
-    var showsSyncConflictCard: Bool { syncState.conflict != nil && canSync }
+    /// Si a la vez hace falta actualizar Life OS, solo se muestra «Actualiza Life OS»:
+    /// el conflicto no se puede comparar hasta actualizar.
+    var showsSyncConflictCard: Bool { syncState.conflict != nil && syncState.paused == nil && canSync }
+
+    /// Nombre de este dispositivo (para decir «otro dispositivo» si el de tu cuenta se llama igual).
+    var syncDeviceName: String { syncEnvironment?.device ?? "" }
 }

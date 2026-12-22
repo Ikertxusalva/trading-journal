@@ -99,8 +99,15 @@ final class ScreenshotTests: XCTestCase {
         let cal = Calendar.app
         let remoteDate = cal.date(bySettingHour: 10, minute: 15, second: 0, of: Date())!
         let localSince = cal.date(bySettingHour: 9, minute: 2, second: 0, of: Date())!
-        ledger.conflictPayload = SyncService.payload(other)
-        ledger.conflict = SyncConflict(remoteStamp: "s1", remoteDevice: "iPad de Ana", remoteDate: remoteDate,
+        let payload = try XCTUnwrap(SyncService.payload(other))
+        // La hoja vuelve a mirar tu cuenta al abrirse: la cuenta simulada sigue en esa versión.
+        fake.remote = SyncService.Remote(payload: payload, stamp: "s1", updatedAt: remoteDate, device: "iPhone de Iker")
+        ledger.user = Diagnostics.syncUser
+        ledger.stamp = "s0"
+        ledger.digest = "versión anterior"
+        ledger.dirty = true
+        ledger.conflictPayload = payload
+        ledger.conflict = SyncConflict(remoteStamp: "s1", remoteDevice: "iPhone de Iker", remoteDate: remoteDate,
                                        localSince: localSince, since: remoteDate)
         store.restoreSyncPause()
         XCTAssertNotNil(store.syncConflictVersions(), "La pregunta debería tener las dos versiones")

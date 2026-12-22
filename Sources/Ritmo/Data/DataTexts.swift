@@ -153,80 +153,127 @@ enum DataTexts {
     }
 
     // MARK: Aviso 4 · Cambios aquí y en tu cuenta (conflicto)
-    // TEXTO PROVISIONAL: todo este bloque, a la espera de los textos de dev-ux.
+    // Textos aprobados por el fundador. Los marcados `// TEXTO PROVISIONAL` son casos
+    // que el texto aprobado no cubre (sin fecha, sin dispositivo, error que no es de conexión…).
 
-    // TEXTO PROVISIONAL
+    /// «hoy a las 10:42», «ayer a las 22:10», «el 18 dic a las 9:30» (la hora, sin cero delante).
+    static func dayAtTime(_ date: Date, now: Date = Date()) -> String {
+        let cal = Calendar.app
+        let c = cal.dateComponents([.hour, .minute], from: date)
+        let time = "\(c.hour ?? 0):" + String(format: "%02d", c.minute ?? 0)
+        if cal.isDate(date, inSameDayAs: now) { return "hoy a las \(time)" }
+        if let yesterday = cal.date(byAdding: .day, value: -1, to: now), cal.isDate(date, inSameDayAs: yesterday) {
+            return "ayer a las \(time)"
+        }
+        return "el \(shortDay(date)) a las \(time)"
+    }
+
+    /// Recuentos de una versión: (número, palabra), para poner en negrita los que difieren.
+    static func contentItems(events: Int, habits: Int, sessions: Int) -> [(Int, String)] {
+        [(events, events == 1 ? "evento" : "eventos"), (habits, habits == 1 ? "hábito" : "hábitos"),
+         (sessions, sessions == 1 ? "entreno" : "entrenos")]
+    }
+
     static let conflictCardLabel = "SINCRONIZACIÓN EN PAUSA"
-    // TEXTO PROVISIONAL
-    static let conflictCardTitle = "Elige qué versión conservar"
-    // TEXTO PROVISIONAL
-    static let conflictCardBody = "Has cambiado cosas en este iPhone y, mientras tanto, tu cuenta ha cambiado desde otro "
-        + "dispositivo. Para que no se pierda nada, este iPhone no sincroniza hasta que elijas. "
-        + "Puedes seguir usando la app: lo que hagas se guarda en este iPhone."
-    // TEXTO PROVISIONAL
-    static let conflictCardSpoken = "Sincronización en pausa. Hay cambios en este iPhone y en tu cuenta: elige qué versión conservar."
-    // TEXTO PROVISIONAL
-    static let conflictChoose = "Elegir versión"
-    // TEXTO PROVISIONAL
-    static let conflictSheetTitle = "¿Qué versión quieres conservar?"
-    // TEXTO PROVISIONAL
-    static let conflictSheetBody = "Has cambiado cosas en este iPhone y tu cuenta también ha cambiado desde otro dispositivo. "
-        + "La versión que no elijas se guarda en Archivos → En mi iPhone → Life OS → Copias."
-    // TEXTO PROVISIONAL
-    static let conflictThisDevice = "Este iPhone"
-    // TEXTO PROVISIONAL
-    static let conflictAccount = "Tu cuenta"
-    // TEXTO PROVISIONAL
-    static func conflictThisDeviceDetail(_ v: SyncVersionSummary) -> String {
-        (v.date.map { "Cambios desde el \(shortDayAtTime($0))" } ?? "Cambios sin subir")
-            + " · \(contents(events: v.events, habits: v.habits, sessions: v.sessions))"
+    static let conflictTitle = "Elige qué versión conservar"
+    static let conflictCardBody = "Hay cambios en este iPhone y en tu cuenta. Hasta que elijas no se sincroniza nada, "
+        + "pero puedes seguir usando la app con normalidad."
+    static let conflictCompare = "Comparar versiones"
+    static let conflictCardSpoken = "Sincronización en pausa. Elige qué versión conservar: hay cambios en este iPhone y en tu cuenta."
+    static let conflictCardHint = "Toca dos veces para comparar las dos versiones."
+
+    static let conflictSheetBody = "Has hecho cambios en este iPhone y, mientras tanto, tu cuenta ha cambiado desde otro "
+        + "dispositivo. Para no mezclar ni perder nada, la sincronización está en pausa. Elige con qué versión te quedas: "
+        + "la otra se guarda en Copias."
+    static let conflictThisDeviceLabel = "ESTE IPHONE"
+    static let conflictAccountLabel = "TU CUENTA"
+    static let conflictKeepThisDevice = "Quedarme con la de este iPhone"
+    static let conflictKeepAccount = "Quedarme con la de tu cuenta"
+    static let conflictLater = "Decidir más tarde"
+    static let conflictAccountChangedAgain = "Tu cuenta acaba de cambiar otra vez. Revisa las dos versiones antes de elegir."
+
+    /// «Cambios desde hoy a las 10:42»
+    static func conflictThisDeviceWhen(_ since: Date?, now: Date = Date()) -> String {
+        guard let since else {
+            // TEXTO PROVISIONAL (cambios de antes de que la app apuntara su hora)
+            return "Cambios sin subir"
+        }
+        return "Cambios desde \(dayAtTime(since, now: now))"
     }
-    // TEXTO PROVISIONAL
-    static func conflictAccountDetail(_ v: SyncVersionSummary) -> String {
-        let when = v.date.map { "el \(shortDayAtTime($0))" } ?? ""
-        let head = v.device.map { "Desde \($0)" + (when.isEmpty ? "" : ", \(when)") } ?? "Cambiada \(when)"
-        return head + " · \(contents(events: v.events, habits: v.habits, sessions: v.sessions))"
+
+    /// «Guardada desde iPhone de Iker hoy a las 11:05»; si se llama igual que este:
+    /// «Guardada desde otro dispositivo (iPhone de Iker) hoy a las 11:05».
+    static func conflictAccountWhen(device: String?, date: Date, thisDevice: String, now: Date = Date()) -> String {
+        let when = dayAtTime(date, now: now)
+        guard let device, !device.isEmpty else {
+            // TEXTO PROVISIONAL (la cuenta no dice desde qué dispositivo se guardó)
+            return "Guardada desde otro dispositivo \(when)"
+        }
+        if device == thisDevice { return "Guardada desde otro dispositivo (\(device)) \(when)" }
+        return "Guardada desde \(device) \(when)"
     }
-    // TEXTO PROVISIONAL
-    static func conflictThisDeviceSpoken(_ v: SyncVersionSummary) -> String {
-        "Conservar \(conflictThisDevice). " + (v.date.map { "Cambios desde el \(longDayAtTime($0)). " } ?? "")
-            + "\(contents(events: v.events, habits: v.habits, sessions: v.sessions, spoken: true))."
+
+    /// VoiceOver: cada versión es un solo botón.
+    static func conflictSpoken(keep: String, when: String, events: Int, habits: Int, sessions: Int) -> String {
+        "\(keep). \(when). \(contents(events: events, habits: habits, sessions: sessions, spoken: true))."
     }
-    // TEXTO PROVISIONAL
-    static func conflictAccountSpoken(_ v: SyncVersionSummary) -> String {
-        "Conservar \(conflictAccount). " + (v.device.map { "Desde \($0). " } ?? "")
-            + (v.date.map { "Cambiada el \(longDayAtTime($0)). " } ?? "")
-            + "\(contents(events: v.events, habits: v.habits, sessions: v.sessions, spoken: true))."
+
+    static let conflictConfirmThisDeviceTitle = "¿Quedarte con la de este iPhone?"
+    static func conflictConfirmThisDeviceMessage(device: String?, date: Date, now: Date = Date()) -> String {
+        let version = device.map { "\($0), \(dayAtTime(date, now: now))" }
+            // TEXTO PROVISIONAL (la cuenta no dice desde qué dispositivo se guardó)
+            ?? dayAtTime(date, now: now)
+        return "Tu cuenta y tus otros dispositivos pasarán a tener los datos de este iPhone. "
+            + "La versión de tu cuenta (\(version)) se guarda en Copias."
     }
-    // TEXTO PROVISIONAL
-    static let conflictConfirmThisDeviceTitle = "¿Conservar la versión de este iPhone?"
-    // TEXTO PROVISIONAL
-    static let conflictConfirmThisDeviceMessage = "La versión de tu cuenta se guarda en Copias y tu cuenta pasa a tener "
-        + "la de este iPhone."
-    // TEXTO PROVISIONAL
-    static let conflictConfirmAccountTitle = "¿Conservar la versión de tu cuenta?"
-    // TEXTO PROVISIONAL
-    static let conflictConfirmAccountMessage = "Lo de este iPhone, también lo que hayas cambiado mientras tanto, se guarda "
-        + "en Copias y se sustituye por la versión de tu cuenta."
-    // TEXTO PROVISIONAL
-    static let conflictKeep = "Conservar"
-    // TEXTO PROVISIONAL
-    static let conflictNotNow = "Ahora no"
-    // TEXTO PROVISIONAL
-    static let conflictKeptThisDevice = "Conservada la versión de este iPhone. La de tu cuenta está en Copias."
-    // TEXTO PROVISIONAL
-    static let conflictKeptAccount = "Conservada la versión de tu cuenta. La de este iPhone está en Copias."
-    // TEXTO PROVISIONAL
+    static let conflictConfirmAccountTitle = "¿Quedarte con la de tu cuenta?"
+    static func conflictConfirmAccountMessage(since: Date?, now: Date = Date()) -> String {
+        "Este iPhone pasará a tener los datos de tu cuenta. "
+            + (since.map { "Lo que cambiaste aquí desde \(dayAtTime($0, now: now)) se guarda en Copias." }
+               // TEXTO PROVISIONAL (sin la hora del primer cambio)
+               ?? "Lo que cambiaste aquí se guarda en Copias.")
+    }
+    static let cancelChoice = "Cancelar"
+
+    static let conflictUploading = "Guardando en tu cuenta…"
+    static let conflictDownloading = "Descargando de tu cuenta…"
+    static let conflictRetry = "Reintentar"
+    static let conflictOffline = "No hay conexión, así que no se ha cambiado nada. Comprueba el wifi o los datos móviles "
+        + "y vuelve a intentarlo."
+    // TEXTO PROVISIONAL (error del servidor, no de conexión)
+    static let conflictFailed = "No se ha podido completar, así que no se ha cambiado nada. Vuelve a intentarlo."
+    // TEXTO PROVISIONAL (no se pudo escribir la copia en Copias)
     static let conflictCopyFailed = "No se pudo guardar la otra versión en Copias, así que no se ha cambiado nada. "
         + "Vuelve a intentarlo."
-    // TEXTO PROVISIONAL
-    static let conflictSettingsStatus = "En pausa: elige qué versión conservar"
+    static let conflictKeptThisDevice = "Te has quedado con la de este iPhone. La otra está en Copias."
+    static let conflictKeptAccount = "Te has quedado con la de tu cuenta. La otra está en Copias."
 
-    /// Diagnóstico, fila «Sincronización».
-    // TEXTO PROVISIONAL
+    static let conflictSettingsStatus = "En pausa: elige qué versión conservar"
+    static let conflictAlertTitle = "Tienes cambios en dos sitios"
+    static let conflictAlertMessage = "Este iPhone y tu cuenta han cambiado por separado. Elige qué versión conservar: "
+        + "la otra se guarda en Copias."
+    static let conflictAlertLater = "Ahora no"
+
+    /// «10:42» si es el mismo día que `reference`; si no, «20 dic 10:42».
+    private static func timeOrDay(_ date: Date, reference: Date) -> String {
+        Calendar.app.isDate(date, inSameDayAs: reference) ? parts(date).time : shortDayTime(date)
+    }
+
+    /// Diagnóstico, fila «Sincronización» con el conflicto pendiente:
+    /// «En pausa desde el 21 dic 11:07: cambios en este iPhone (desde 10:42) y en tu cuenta (iPhone de Iker, 11:05)».
     static func conflictStatus(_ c: SyncConflict) -> String {
-        "En pausa desde el \(shortDayTime(c.since)): hay cambios aquí y en tu cuenta"
-            + (c.remoteDevice.map { " (desde \($0))" } ?? "") + "; falta elegir qué versión conservar"
+        let here = c.localSince.map { " (desde \(timeOrDay($0, reference: c.since)))" } ?? ""
+        let there = (c.remoteDevice.map { "\($0), " } ?? "") + timeOrDay(c.remoteDate, reference: c.since)
+        return "En pausa desde el \(shortDayTime(c.since)): cambios en este iPhone\(here) y en tu cuenta (\(there))"
+    }
+
+    /// Diagnóstico, después de elegir: «Sincronizado · el 21 dic 11:20 elegiste la versión de este iPhone;
+    /// la otra está en Copias como LifeOS-descartada-cuenta-2026-12-21-1105.json».
+    static func conflictOutcomeStatus(_ o: SyncConflictOutcome) -> String {
+        let which = o.choice == .thisDevice ? "la versión de este iPhone"
+            // TEXTO PROVISIONAL (variante de «tu cuenta», calcada de la aprobada)
+            : "la versión de tu cuenta"
+        return "Sincronizado · el \(shortDayTime(o.date)) elegiste \(which); la otra está en Copias como \(o.copyName)"
     }
 
     // MARK: Aviso 3 · Elementos sueltos que no se pudieron abrir
