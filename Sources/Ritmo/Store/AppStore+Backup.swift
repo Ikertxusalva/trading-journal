@@ -91,16 +91,24 @@ enum Backup {
     /// las toca (no empiezan por `datedPrefix`).
     static let beforeSyncPrefix = "LifeOS-antes-de-sincronizar-"
     static let replacedAccountPrefix = "LifeOS-cuenta-sustituida-"
+    /// La versión que no elegiste en un conflicto. La fecha del nombre es la de esa
+    /// versión (AAAA-MM-DD-HHMM, sin tildes); si coinciden dos, se añade -2, -3…
+    static let discardedAccountPrefix = "LifeOS-descartada-cuenta-"
+    static let discardedDevicePrefix = "LifeOS-descartada-este-iPhone-"
+    /// Las versiones descartadas no se borran nunca solas: la app te dice dónde está la otra.
+    static let keepDiscarded = Int.max
     static let keepSnapshots = 10
 
     @discardableResult
     static func writeSnapshot(_ raw: Data, prefix: String, in dir: URL, keep: Int = keepSnapshots,
-                              now: Date = Date()) throws -> URL {
+                              now: Date = Date(), timeFormat: String = "HHmmss") throws -> URL {
         let fm = FileManager.default
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "HHmmss"
+        f.dateFormat = timeFormat
+        f.calendar = Calendar.app
+        f.timeZone = Calendar.app.timeZone
         let stamp = "\(DayKey.of(now))-\(f.string(from: now))"
         var url = dir.appendingPathComponent("\(prefix)\(stamp).json")
         var n = 2
