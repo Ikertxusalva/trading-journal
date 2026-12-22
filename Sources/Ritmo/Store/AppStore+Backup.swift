@@ -39,6 +39,9 @@ enum Backup {
     /// por error un JSON cualquiera (se abriría como una app vacía).
     static func decode(_ raw: Data) -> AppData? {
         guard let object = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] else { return nil }
+        // Una copia de una versión más nueva de Life OS no se entiende del todo:
+        // restaurarla perdería datos. Se rechaza (ver `isFromNewerVersion`).
+        guard !isFromNewerVersion(raw) else { return nil }
         let known: Set<String> = ["events", "reminders", "habits", "routines", "sessions", "templates", "userName", "seeded"]
         guard !known.isDisjoint(with: object.keys) else { return nil }
         // AppData tolera campos que no puede leer (los deja vacíos): con el formato de fecha
@@ -48,6 +51,11 @@ enum Backup {
         iso.dateDecodingStrategy = .iso8601
         let candidates = [iso, JSONDecoder()].compactMap { try? $0.decode(AppData.self, from: raw) }
         return candidates.max { itemCount($0) < itemCount($1) }
+    }
+
+    /// ¿Es de un formato más nuevo que el que entiende esta app?
+    static func isFromNewerVersion(_ raw: Data) -> Bool {
+        AppData.formatVersion(of: raw) > AppData.currentFormatVersion
     }
 
     static func itemCount(_ d: AppData) -> Int {
@@ -75,6 +83,55 @@ enum Backup {
         for old in datedBackups(in: dir).dropFirst(max(keep, 1)) {
             try? FileManager.default.removeItem(at: old)
         }
+    }
+
+    /// Copias que se guardan antes de sustituir datos (al sincronizar). Cada una con
+    /// nombre propio con fecha y hora, nunca se pisan entre sí; se conservan las
+    /// `keepSnapshots` más recientes de cada tipo. La rotación de copias diarias no
+    /// las toca (no empiezan por `datedPrefix`).
+    static let beforeSyncPrefix = "LifeOS-antes-de-sincronizar-"
+    static let replacedAccountPrefix = "LifeOS-cuenta-sustituida-"
+    /// La versión que no elegiste en un conflicto. La fecha del nombre es la de esa
+    /// versión (AAAA-MM-DD-HHMM, sin tildes); si coinciden dos, se añade -2, -3…
+    static let discardedAccountPrefix = "LifeOS-descartada-cuenta-"
+    static let discardedDevicePrefix = "LifeOS-descartada-este-iPhone-"
+    /// Las versiones descartadas no se borran nunca solas: la app te dice dónde está la otra.
+    static let keepDiscarded = Int.max
+    static let keepSnapshots = 10
+
+    @discardableResult
+    static func writeSnapshot(_ raw: Data, prefix: String, in dir: URL, keep: Int = keepSnapshots,
+                              now: Date = Date(), timeFormat: String = "HHmmss") throws -> URL {
+        let fm = FileManager.default
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = timeFormat
+        f.calendar = Calendar.app
+        f.timeZone = Calendar.app.timeZone
+        let stamp = "\(DayKey.of(now))-\(f.string(from: now))"
+        var url = dir.appendingPathComponent("\(prefix)\(stamp).json")
+        var n = 2
+        while fm.fileExists(atPath: url.path) {
+            url = dir.appendingPathComponent("\(prefix)\(stamp)-\(n).json")
+            n += 1
+        }
+        try raw.write(to: url, options: .atomic)
+        for old in snapshots(prefix: prefix, in: dir).dropFirst(max(keep, 1)) {
+            try? fm.removeItem(at: old)
+        }
+        return url
+    }
+
+    /// Copias de un tipo, de la más nueva a la más antigua.
+    static func snapshots(prefix: String, in dir: URL) -> [URL] {
+        let fm = FileManager.default
+        let files = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        func date(_ url: URL) -> Date {
+            (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+        }
+        return files.filter { $0.lastPathComponent.hasPrefix(prefix) && $0.pathExtension == "json" }
+            .sorted { (date($0), $0.lastPathComponent) > (date($1), $1.lastPathComponent) }
     }
 
     static func coordinatedWrite(_ raw: Data, to url: URL) throws {
@@ -141,7 +198,9 @@ extension AppStore {
     /// Devuelve false si la copia en la carpeta falló (el motivo queda en «backup.lastError»).
     @discardableResult
     func backUpNow() -> Bool {
-        guard storage == .documents, let raw = Backup.encode(data) else { return false }
+        // Con un problema al abrir tus datos sin resolver no se escriben copias:
+        // pisarían las buenas con datos vacíos.
+        guard storage == .documents, dataIsSafeToShare, let raw = Backup.encode(data) else { return false }
         if let local = localBackupDirectory {
             try? Backup.write(raw, to: local, keep: Backup.keepLocal, includeLatest: false)
         }
@@ -159,10 +218,25 @@ extension AppStore {
         }
     }
 
+    enum BackupRead {
+        case ok(AppData)
+        /// No es una copia de Life OS o no se puede abrir.
+        case invalid
+        /// Es de una versión más nueva de Life OS: hay que actualizar para restaurarla.
+        case newerVersion
+    }
+
+    /// Lee una copia elegida en Archivos.
+    func readBackupResult(at url: URL) -> BackupRead {
+        guard let raw = try? withSecurityScope(url, { try Backup.coordinatedRead(url) }) else { return .invalid }
+        if Backup.isFromNewerVersion(raw) { return .newerVersion }
+        return Backup.decode(raw).map(BackupRead.ok) ?? .invalid
+    }
+
     /// Lee una copia elegida en Archivos. Devuelve nil si no es una copia válida.
     func readBackup(at url: URL) -> AppData? {
-        guard let raw = try? withSecurityScope(url, { try Backup.coordinatedRead(url) }) else { return nil }
-        return Backup.decode(raw)
+        if case .ok(let d) = readBackupResult(at: url) { return d }
+        return nil
     }
 
     /// Sustituye los datos por los de una copia. Antes guarda los actuales en
@@ -172,6 +246,7 @@ extension AppStore {
             try? FileManager.default.createDirectory(at: local, withIntermediateDirectories: true)
             try? raw.write(to: local.appendingPathComponent(Backup.beforeRestoreName), options: .atomic)
         }
+        keepAccountCopyOnNextUpload = true
         undoable("Copia restaurada", icon: "clock.arrow.circlepath") {
             var d = restored
             d.onboarded = true

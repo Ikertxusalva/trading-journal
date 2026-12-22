@@ -54,7 +54,10 @@ extension AppStore {
         defer { Self.healthSyncRunning = false }
         for s in workoutsPendingHealth() {
             guard await HealthService.saveWorkout(s) else { continue }
-            if let i = data.sessions.firstIndex(where: { $0.id == s.id }) { data.sessions[i].savedToHealth = true }
+            if let i = data.sessions.firstIndex(where: { $0.id == s.id }) {
+                // Apunte de la app (ya está en Salud): no cuenta como cambio tuyo.
+                automaticChange { data.sessions[i].savedToHealth = true }
+            }
         }
     }
 

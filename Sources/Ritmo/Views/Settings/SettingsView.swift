@@ -155,6 +155,7 @@ struct BackupSection: View {
     @State private var showPicker = false
     @State private var pendingRestore: AppData?
     @State private var invalidFile = false
+    @State private var newerFile = false
 
     var body: some View {
         Section {
@@ -205,7 +206,11 @@ struct BackupSection: View {
                 store.show(ok ? "Copias en «\(url.lastPathComponent)»" : "No se pudo usar esa carpeta",
                            icon: ok ? "checkmark.icloud.fill" : "exclamationmark.icloud.fill")
             case .restore:
-                if let restored = store.readBackup(at: url) { pendingRestore = restored } else { invalidFile = true }
+                switch store.readBackupResult(at: url) {
+                case .ok(let restored): pendingRestore = restored
+                case .invalid: invalidFile = true
+                case .newerVersion: newerFile = true
+                }
             }
         }
         .confirmationDialog("¿Restaurar esta copia?",
@@ -224,6 +229,11 @@ struct BackupSection: View {
         .alert("Ese archivo no es una copia de Life OS", isPresented: $invalidFile) {
             Button("Vale", role: .cancel) {}
         }
+        .alert(DataTexts.pauseCardTitle, isPresented: $newerFile) {
+            Button(DataTexts.ok, role: .cancel) {}
+        } message: {
+            Text(DataTexts.backupFromNewerVersion)
+        }
     }
 
     private func pick(_ mode: Picking) {
@@ -237,9 +247,15 @@ struct AccountSection: View {
     @EnvironmentObject var store: AppStore
     @ObservedObject private var auth = AuthService.shared
     @State private var confirmSignOut = false
+    @State private var showPausedAlert = false
+    @State private var showHowTo = false
+    @State private var showConflict = false
+    @State private var showConflictAlert = false
 
     private var syncStatus: String {
         if store.syncState.running { return "Sincronizando…" }
+        if store.syncState.paused != nil { return DataTexts.pauseSettingsStatus }
+        if store.syncState.conflict != nil { return DataTexts.conflictSettingsStatus }
         if let e = store.syncState.error { return e }
         guard let d = store.lastSyncDate else { return "Aún no se ha sincronizado" }
         return "Sincronizado " + d.formatted(.relative(presentation: .named))
@@ -256,10 +272,29 @@ struct AccountSection: View {
                     HStack {
                         Text(syncStatus)
                             .font(.footnote)
-                            .foregroundStyle(store.syncState.error == nil ? Theme.textSecondary : Theme.warning)
+                            .foregroundStyle(store.syncState.error == nil && store.syncState.paused == nil
+                                             && store.syncState.conflict == nil ? Theme.textSecondary : Theme.warning)
                         Spacer()
-                        Button("Sincronizar ahora") { Task { await store.syncNow() } }
+                        if store.syncState.paused != nil {
+                            Button(DataTexts.pauseHowTo) { showHowTo = true }
+                        } else if store.syncState.conflict != nil {
+                            Button(DataTexts.conflictCompare) { showConflict = true }
+                                .accessibilityIdentifier("settings.syncConflict")
+                        } else {
+                            Button("Sincronizar ahora") {
+                                Task {
+                                    let hadConflict = store.syncState.conflict != nil
+                                    await store.syncNow()
+                                    if store.syncState.paused != nil {
+                                        showPausedAlert = true
+                                    } else if !hadConflict && store.syncState.conflict != nil {
+                                        // Solo si el conflicto se detecta al pulsar «Sincronizar ahora».
+                                        showConflictAlert = true
+                                    }
+                                }
+                            }
                             .disabled(store.syncState.running)
+                        }
                     }
                 }
                 Button("Cerrar sesión", role: .destructive) { confirmSignOut = true }
@@ -284,6 +319,20 @@ struct AccountSection: View {
             Text(auth.isSignedIn ? "Con la sincronización, tus hábitos, entrenos y agenda se guardan en tu cuenta y llegan a tus otros dispositivos. Salud y Tiempo de uso se quedan en cada dispositivo."
                                  : "Entra con Apple o con tu correo para tener tu cuenta de Life OS.")
         }
+        .alert(DataTexts.pauseAlertTitle, isPresented: $showPausedAlert) {
+            Button(DataTexts.pauseHowTo) { showHowTo = true }
+            Button(DataTexts.ok, role: .cancel) {}
+        } message: {
+            Text(DataTexts.pauseAlertMessage)
+        }
+        .sheet(isPresented: $showHowTo) { HowToUpdateSheet() }
+        .alert(DataTexts.conflictAlertTitle, isPresented: $showConflictAlert) {
+            Button(DataTexts.conflictCompare) { showConflict = true }
+            Button(DataTexts.conflictAlertLater, role: .cancel) {}
+        } message: {
+            Text(DataTexts.conflictAlertMessage)
+        }
+        .sheet(isPresented: $showConflict) { SyncConflictSheet() }
     }
 }
 

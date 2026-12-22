@@ -19,6 +19,8 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 20) {
                 topBar
                 captureBar
+                SyncPauseCard()
+                SyncConflictCard()
                 dayCard(summary)
                 habitStrip
                 agendaSection

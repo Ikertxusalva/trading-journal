@@ -18,7 +18,11 @@ Más de 100 comprobaciones de lo que hace la app por dentro:
 | Salud | cálculo de la preparación, frases («Listo para apretar»…), informe semana / mes / año, Coach Life OS |
 | DetoxM | totales, productividad, cambiar la categoría de una app, desconexiones |
 | Widgets | mismos números que Inicio, agenda en orden, día nuevo a medianoche, marcar hábitos desde el widget y que llegue a la app, App Group con otro nombre (Sideloadly) |
-| Datos | guardar y volver a leer, archivos antiguos o de versiones nuevas, copia de seguridad, borrar todo |
+| Datos | guardar y volver a leer, archivos antiguos o de versiones nuevas, copia de seguridad, borrar todo, archivo dañado (se aparta a Copias, sin datos de ejemplo encima), elementos ilegibles que se descartan sin vaciar su lista (también dentro de un hábito, un entreno, una rutina…), ajustes ilegibles que se apuntan, con el archivo dañado no se escribe ritmo.json, copias de una versión más nueva que no se restauran, versión del formato (archivo antiguo sin versión y de la versión actual) |
+| Sincronización | con una red simulada: solo se lee tu fila de la cuenta y se rechaza la de otro usuario (también en la respuesta de la subida); editar durante una subida (también con la subida automática), bajada con cambios sin subir, conflicto real (pausa sin tocar la cuenta ni los datos de aquí, pregunta con las dos versiones, cada opción guarda la otra en Copias como `LifeOS-descartada-…` antes de aplicar, sin Copias no se aplica nada, sin conexión al elegir no se cambia nada, si tu cuenta cambia justo al elegir no se aplica nada, las descartadas no se borran solas, con «Actualiza Life OS» no se enseña la pregunta, textos con horas reales), cambios automáticos que no cuentan como tuyos (el iPhone viejo que solo pasa «Mañana» a «Hoy» no pisa tu cuenta), reintentos tras un error de red, respuesta de subida perdida; copias con nombre propio de tu cuenta sustituida y de lo de aquí antes de bajar; con el archivo dañado no se sube nada hasta que eliges; tu cuenta con datos de una versión más nueva (pausa, sin tocar la cuenta) |
+| Cuenta | qué se decide al comparar con tu cuenta, qué se sube (sin Salud ni Tiempo de uso), correo, Apple y mensajes de error |
+| En directo | actividades en directo del entreno, del foco y de la desconexión |
+| iPhone | sincronización con el Calendario y los Recordatorios del iPhone |
 
 Se ejecutan:
 

@@ -47,6 +47,19 @@ Código: `Store/AppStore+Training.swift`, `HealthService.saveWorkout` y el diál
 
 Código: `Store/AppStore+Weekly.swift` y `Views/Home/WeeklyReviewView.swift`. Las pruebas están en la sección «Semana» del diagnóstico.
 
+## Tus datos a prueba de fallos
+
+- **Solo tu fila**: la sincronización pide a tu cuenta únicamente tus datos (`user_id=eq.<tu id>`) y rechaza cualquier fila de otro usuario sin tocar nada en el iPhone.
+- **Sin cambios perdidos**: algo solo cuenta como subido si es lo que hay ahora; lo que edites mientras se sincroniza se vuelve a subir. Nunca se bajan datos encima de cambios sin subir.
+- **Cambios aquí y en tu cuenta (regla «Preguntar»)**: si hay cambios tuyos sin subir y tu cuenta cambió desde otro dispositivo con otro contenido, la sincronización se pausa en este iPhone sin subir ni bajar nada, y Life OS pregunta qué versión conservar (tarjeta en Inicio, estado en Ajustes → Cuenta y fila en Diagnóstico). La pregunta enseña las dos versiones: «Este iPhone» (desde cuándo hay cambios sin subir y qué tiene) y «Tu cuenta» (dispositivo, hora y qué tiene). La que no elijas se guarda antes en Copias con nombre propio (`LifeOS-descartada-cuenta-AAAA-MM-DD-HHMM.json` o `LifeOS-descartada-este-iPhone-AAAA-MM-DD-HHMM.json`, con la hora de esa versión) y no se borra nunca sola. La elección se aplica entera o no se aplica: si no se puede guardar la copia, si falla la conexión o si tu cuenta vuelve a cambiar justo al elegir, no se cambia nada. Mientras tanto la app se usa con normalidad. Si lo que hay en tu cuenta es lo que subió este iPhone (se perdió la respuesta), no se pregunta. Si además hay que actualizar Life OS, solo se muestra «Actualiza Life OS».
+- **Cambios automáticos**: lo que cambia la app sola (pasar «Mañana» a «Hoy», apuntar que un entreno ya está en Salud, enlazar con el Calendario y Recordatorios del iPhone, Salud y Tiempo de uso) no cuenta como cambio tuyo: por sí solo no se sube ni provoca la pregunta. Si tu cuenta cambió, se baja y se vuelve a aplicar encima. Lo que traes del Calendario o Recordatorios del iPhone sí cuenta como tuyo.
+- **Copias de la sincronización**: la versión de tu cuenta sustituida (`LifeOS-cuenta-sustituida-AAAA-MM-DD-HHMMSS.json`, también al subir una copia restaurada) y lo de aquí antes de bajar (`LifeOS-antes-de-sincronizar-…`). Se conservan las 10 más recientes de cada tipo (las versiones descartadas en un conflicto, todas) y la rotación de copias diarias no las toca.
+- **Archivo dañado**: si `ritmo.json` no se puede abrir, se aparta a Copias como `LifeOS-no-se-pudo-abrir-AAAA-MM-DD.json` (la rotación de copias diarias no lo borra), no se ponen datos de ejemplo encima y no se sube nada hasta que eliges: restaurar la última copia, descargar desde tu cuenta, buscar una copia en Archivos o empezar de cero (con cuenta, esto desactiva la sincronización en este iPhone).
+- **Elementos sueltos ilegibles**: se descartan uno a uno sin vaciar su lista; el original se guarda antes en Copias (`LifeOS-antes-de-descartar-…`) y se avisa una vez. El recuento por tipo sale en Diagnóstico.
+- **Versión del formato**: tus datos llevan `formatVersion` (los archivos anteriores, sin el campo, son la versión 1) y lo que se sube lleva también la versión de la app. Si tu cuenta tiene datos de una versión más nueva, la sincronización queda en pausa sin tocar tu cuenta y Life OS pide actualizar; se reanuda sola al actualizar. Al cambiar el modelo de forma que una versión anterior no pueda leerlo sin perder nada, hay que subir `AppData.currentFormatVersion`.
+
+Código: `Store/AppStore+DataSafety.swift`, `Store/AppStore+Sync.swift` y `Services/SyncService.swift`. Los textos de los avisos están en `Data/DataTexts.swift`. Las pruebas están en las secciones «Datos» y «Sincronización» del diagnóstico.
+
 ## Novedades de la versión 3.2: copias de seguridad
 
 - **Copia automática en iCloud Drive**: en *Ajustes → Copia de seguridad* eliges una carpeta (normalmente de iCloud Drive) y, cada vez que sales de Life OS, se guarda ahí `LifeOS-copia.json` (la más reciente) y una copia por día (`LifeOS-copia-AAAA-MM-DD.json`, las últimas 14). Si borras la app o cambias de iPhone, tus datos siguen en iCloud.
@@ -108,7 +121,7 @@ Código: vistas y datos compartidos en `Sources/Ritmo/Widgets` (se compilan en l
 
 Los datos se guardan en local (JSON en Documentos), con copias automáticas en la carpeta que elijas (iCloud Drive).
 
-**Cuenta y sincronización**: al abrir la app puedes iniciar sesión con un código por correo o con «Iniciar sesión con Apple». Con sesión iniciada, tus datos se sincronizan con tu cuenta en **Supabase** (una fila por usuario, que nadie más puede leer): se suben al cambiar algo y se bajan al abrir la app. Gana la versión más reciente y la otra se guarda en Copias. Salud y Tiempo de uso no salen del iPhone. Con «Continuar sin cuenta» todo se queda en local, como antes.
+**Cuenta y sincronización**: al abrir la app puedes iniciar sesión con un código por correo o con «Iniciar sesión con Apple». Con sesión iniciada, tus datos se sincronizan con tu cuenta en **Supabase** (una fila por usuario, que nadie más puede leer): se suben al cambiar algo y se bajan al abrir la app. Si cambiaste cosas aquí y en otro dispositivo a la vez, Life OS pregunta qué versión conservar y guarda la otra en Copias. Salud y Tiempo de uso no salen del iPhone. Con «Continuar sin cuenta» todo se queda en local, como antes.
 
 Código: `Services/AuthService.swift`, `Services/SyncService.swift` y `Store/AppStore+Sync.swift`.
 

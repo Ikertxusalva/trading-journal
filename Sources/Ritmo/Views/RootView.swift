@@ -100,6 +100,8 @@ struct RootView: View {
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.activeSession != nil)
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.toast?.id)
+        // Aviso del arranque (p. ej. elementos que no se pudieron abrir): una vez, ya en la app.
+        .onAppear { store.showPendingDataNotice() }
         .sensoryFeedback(.selection, trigger: tab)
         .task { await runTour() }
         // Siri y Atajos: abren una pestaña o el entreno en curso.

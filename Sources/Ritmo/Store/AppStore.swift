@@ -22,7 +22,7 @@ enum Appearance: Int, Codable, CaseIterable, Identifiable {
 
 /// Todo el estado de la app, persistido como JSON en el directorio de documentos.
 /// La decodificación tolera campos ausentes para migrar datos de versiones anteriores.
-struct AppData: Codable {
+struct AppData: Codable, Equatable {
     var userName = ""
     var events: [CalendarEvent] = []
     var reminders: [ReminderItem] = []
@@ -62,7 +62,22 @@ struct AppData: Codable {
     // v3.2: revisión semanal (clave = DayKey del lunes de la semana)
     var weeks: [String: WeekNote] = [:]
 
+    /// Versión del formato guardado. Súbela cuando un cambio haga que una versión
+    /// anterior de la app no pueda leer y volver a guardar tus datos sin perder nada
+    /// (por ejemplo, un valor nuevo en un enum o una lista nueva que no debe vaciarse).
+    /// Los archivos sin este campo (anteriores a que existiera) son de la versión 1.
+    static let currentFormatVersion = 1
+    static let formatVersionKey = "formatVersion"
+    /// Siempre se guarda la versión de esta app (lo que se lee de un archivo no se conserva).
+    let formatVersion = AppData.currentFormatVersion
+
     init() {}
+
+    /// Versión del formato de unos datos en JSON, sin decodificarlos. Sin campo → 1.
+    static func formatVersion(of raw: Data) -> Int {
+        let object = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any]
+        return (object?[formatVersionKey] as? Int) ?? 1
+    }
 
     enum CodingKeys: String, CodingKey {
         case userName, events, reminders, habits, routines, challenges, templates, sessions, bodyWeights
@@ -71,24 +86,38 @@ struct AppData: Codable {
         case health, healthLinked, saveWorkoutsToHealth, weeklyReviewReminder, stepGoal, weeklyWorkoutGoal
         case bedtimeReminder
         case weeks
+        case formatVersion
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        let log = decoder.userInfo[.decodeLog] as? DecodeLog
+        // Un campo suelto ilegible vuelve a su valor por defecto, pero se apunta en `log`
+        // para guardar el original en Copias y avisar (si no, se perdería al reescribir).
         func v<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T {
-            (try? c.decodeIfPresent(T.self, forKey: key)) ?? fallback
+            guard c.contains(key) else { return fallback }
+            do {
+                return try c.decodeIfPresent(T.self, forKey: key) ?? fallback
+            } catch {
+                log?.note(key.stringValue, error)
+                return fallback
+            }
         }
+        // Listas y diccionarios se leen elemento a elemento: uno ilegible se descarta
+        // (y se apunta en `log`), pero no vacía su lista.
+        func list<T: Decodable>(_ key: CodingKeys) -> [T] { c.lossyList(key, log: log) }
+        func dict<T: Decodable>(_ key: CodingKeys) -> [String: T] { c.lossyDictionary(key, log: log) }
         userName = v(.userName, "")
-        events = v(.events, [])
-        reminders = v(.reminders, [])
-        habits = v(.habits, [])
-        routines = v(.routines, [])
-        challenges = v(.challenges, [])
-        templates = v(.templates, [])
-        sessions = v(.sessions, [])
-        bodyWeights = v(.bodyWeights, [])
-        customExercises = v(.customExercises, [])
-        days = v(.days, [:])
+        events = list(.events)
+        reminders = list(.reminders)
+        habits = list(.habits)
+        routines = list(.routines)
+        challenges = list(.challenges)
+        templates = list(.templates)
+        sessions = list(.sessions)
+        bodyWeights = list(.bodyWeights)
+        customExercises = list(.customExercises)
+        days = dict(.days)
         waterGoal = v(.waterGoal, 8)
         focusGoal = v(.focusGoal, 60)
         seeded = v(.seeded, false)
@@ -97,9 +126,9 @@ struct AppData: Codable {
         onboarded = v(.onboarded, seeded)
         weightIncrement = v(.weightIncrement, 2.5)
         hapticsEnabled = v(.hapticsEnabled, true)
-        usage = v(.usage, [:])
-        appCategories = v(.appCategories, [:])
-        detoxSessions = v(.detoxSessions, [])
+        usage = dict(.usage)
+        appCategories = dict(.appCategories)
+        detoxSessions = list(.detoxSessions)
         dailyLimitMinutes = v(.dailyLimitMinutes, 180)
         screenTimeLinked = v(.screenTimeLinked, false)
         health = v(.health, nil)
@@ -109,7 +138,100 @@ struct AppData: Codable {
         bedtimeReminder = v(.bedtimeReminder, true)
         stepGoal = v(.stepGoal, 8000)
         weeklyWorkoutGoal = v(.weeklyWorkoutGoal, 4)
-        weeks = v(.weeks, [:])
+        weeks = dict(.weeks)
+    }
+}
+
+// MARK: - Lectura tolerante
+
+/// Lo que no se pudo leer al decodificar tus datos: elementos descartados por tipo.
+final class DecodeLog {
+    private(set) var dropped: [String: Int] = [:]
+    private(set) var errors: [String] = []
+    var total: Int { dropped.values.reduce(0, +) }
+
+    func note(_ field: String, _ error: Error) {
+        dropped[field, default: 0] += 1
+        let detail = "\(field): \(Self.describe(error))"
+        errors.append(detail)
+        DataLog.logger.error("Elemento ilegible descartado · \(detail, privacy: .private)")
+    }
+
+    private static func describe(_ error: Error) -> String {
+        switch error as? DecodingError {
+        case .dataCorrupted(let c), .typeMismatch(_, let c), .valueNotFound(_, let c), .keyNotFound(_, let c):
+            let path = c.codingPath.map { $0.intValue.map(String.init) ?? $0.stringValue }.joined(separator: ".")
+            return "\(path): \(c.debugDescription)"
+        default:
+            return "\(error)"
+        }
+    }
+}
+
+extension CodingUserInfoKey {
+    static let decodeLog = CodingUserInfoKey(rawValue: "lifeos.decodeLog")!
+}
+
+struct AnyCodingKey: CodingKey {
+    var stringValue: String
+    var intValue: Int?
+    init(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { self.stringValue = String(intValue); self.intValue = intValue }
+}
+
+/// Consume un valor cualquiera sin leerlo (para saltar un elemento ilegible).
+private struct SkipValue: Decodable {
+    init(from decoder: Decoder) throws {}
+}
+
+extension KeyedDecodingContainer {
+    func lossyList<T: Decodable>(_ key: Key, log: DecodeLog?) -> [T] {
+        guard contains(key), (try? decodeNil(forKey: key)) != true else { return [] }
+        guard var items = try? nestedUnkeyedContainer(forKey: key) else {
+            log?.note(key.stringValue, DecodingError.typeMismatch([T].self, .init(codingPath: codingPath + [key],
+                                                                                    debugDescription: "No es una lista")))
+            return []
+        }
+        var out: [T] = []
+        while !items.isAtEnd {
+            let index = items.currentIndex
+            do {
+                out.append(try items.decode(T.self))
+            } catch {
+                log?.note(key.stringValue, error)
+                // Saltar el elemento; si ni eso avanza, se para para no quedarse en bucle.
+                if (try? items.decode(SkipValue.self)) == nil || items.currentIndex == index { break }
+            }
+        }
+        return out
+    }
+
+    func lossyDictionary<T: Decodable>(_ key: Key, log: DecodeLog?) -> [String: T] {
+        guard contains(key), (try? decodeNil(forKey: key)) != true else { return [:] }
+        guard let items = try? nestedContainer(keyedBy: AnyCodingKey.self, forKey: key) else {
+            log?.note(key.stringValue, DecodingError.typeMismatch([String: T].self, .init(codingPath: codingPath + [key],
+                                                                                            debugDescription: "No es un diccionario")))
+            return [:]
+        }
+        var out: [String: T] = [:]
+        for k in items.allKeys {
+            do { out[k.stringValue] = try items.decode(T.self, forKey: k) } catch { log?.note(key.stringValue, error) }
+        }
+        return out
+    }
+}
+
+extension AppData {
+    /// Lee tus datos apuntando lo que se descarta. nil si no es un objeto JSON
+    /// (archivo dañado, cortado o que no es de Life OS).
+    static func decodeReporting(_ raw: Data, dateStrategy: JSONDecoder.DateDecodingStrategy = .deferredToDate) -> (AppData, DecodeLog)? {
+        guard (try? JSONSerialization.jsonObject(with: raw)) is [String: Any] else { return nil }
+        let log = DecodeLog()
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = dateStrategy
+        decoder.userInfo[.decodeLog] = log
+        guard let data = try? decoder.decode(AppData.self, from: raw) else { return nil }
+        return (data, log)
     }
 }
 
@@ -126,7 +248,8 @@ final class AppStore: ObservableObject {
     @Published var data: AppData {
         didSet {
             scheduleSave()
-            noteLocalChangeForSync()
+            // Lo propio del dispositivo (Salud, Tiempo de uso) no se sube: no cuenta como cambio.
+            if Self.changesSyncedData(from: oldValue, to: data) { noteLocalChangeForSync() }
             if oldValue.events != data.events || oldValue.reminders != data.reminders {
                 noteLocalChangeForDevice()
             }
@@ -157,6 +280,34 @@ final class AppStore: ObservableObject {
     var syncTask: Task<Void, Never>?
     /// true mientras se aplican datos bajados de la nube (no cuentan como cambios).
     var applyingRemote = false
+    /// Con qué se sincroniza: Supabase en la app; nada en memoria (el diagnóstico pone una red simulada).
+    var syncEnvironment: SyncEnvironment?
+    /// Se pidió sincronizar (o cambiaron los datos) durante una sincronización: se repite al terminar.
+    var syncAgain = false
+    /// Antes de la próxima subida, guardar en Copias la versión de tu cuenta (tras restaurar una copia).
+    var keepAccountCopyOnNextUpload = false
+    /// > 0 mientras la app cambia algo por su cuenta (ver `automaticChange`).
+    var automaticChangeDepth = 0
+    /// Reintentos seguidos tras un error de sincronización (para esperar cada vez más).
+    var syncRetryAttempt = 0
+
+    /// Problema al abrir tus datos. Mientras no se resuelva no se siembran datos de
+    /// ejemplo, no se escriben copias y no se sincroniza (ver AppStore+DataSafety).
+    @Published var dataProblem: DataProblem?
+    /// Elementos que no se pudieron leer al abrir, por tipo (para Diagnóstico).
+    var droppedOnLoad: [String: Int] = [:]
+    /// Aviso que se muestra una vez al terminar el arranque.
+    var pendingDataNotice: String?
+    /// Dónde se recuerdan el último incidente y los elementos omitidos (nil en memoria).
+    var recordsDefaults: UserDefaults?
+    /// Último «no se pudieron abrir tus datos» y cómo se resolvió (para Diagnóstico).
+    var dataIncident: DataIncident? {
+        didSet { DataRecords.save(dataIncident, key: DataRecords.incidentKey, in: recordsDefaults) }
+    }
+    /// Últimos elementos omitidos al abrir (para Diagnóstico).
+    var dropReport: DropReport? {
+        didSet { DataRecords.save(dropReport, key: DataRecords.dropKey, in: recordsDefaults) }
+    }
 
     /// Estado de la sincronización con el Calendario y Recordatorios del iPhone.
     @Published var deviceSyncState = DeviceSyncState()
@@ -170,7 +321,9 @@ final class AppStore: ObservableObject {
 
     /// Dónde se guardan los datos. `.memory` no lee ni escribe en disco
     /// (diagnóstico, tests y pruebas de interfaz: nunca tocan tus datos reales).
-    enum Storage { case documents, memory }
+    /// `.directory` lee y escribe `ritmo.json` en esa carpeta como en la app, pero sin
+    /// widgets, Salud, copias automáticas ni cuenta (pruebas del arranque y del guardado).
+    enum Storage: Equatable { case documents, memory, directory(URL) }
 
     let storage: Storage
     private let fileURL: URL?
@@ -181,32 +334,62 @@ final class AppStore: ObservableObject {
 
     init(storage: Storage = .documents) {
         self.storage = storage
-        guard storage == .documents else {
+        let dir: URL
+        switch storage {
+        case .memory:
             fileURL = nil
             activeURL = nil
             data = AppData()
             data.seeded = true
             data.onboarded = true
             return
+        case .documents:
+            syncEnvironment = .live()
+            recordsDefaults = .standard
+            dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        case .directory(let folder):
+            dir = folder
         }
-        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let fileURL = dir.appendingPathComponent("ritmo.json")
         let activeURL = dir.appendingPathComponent("ritmo-active-workout.json")
         self.fileURL = fileURL
         self.activeURL = activeURL
-        if let raw = try? Data(contentsOf: fileURL),
-           let decoded = try? JSONDecoder().decode(AppData.self, from: raw) {
-            data = decoded
-        } else {
-            data = AppData()
+        let outcome = DataLoad.load(fileURL: fileURL, backupDir: dir.appendingPathComponent("Copias", isDirectory: true))
+        let start = Self.startingData(for: outcome)
+        data = start.data
+        dataProblem = outcome.problem
+        droppedOnLoad = outcome.dropped
+        if let defaults = recordsDefaults {
+            dataIncident = DataRecords.load(DataRecords.incidentKey, from: defaults)
+            dropReport = DataRecords.load(DataRecords.dropKey, from: defaults)
         }
+        recordLoad(outcome)
         if let raw = try? Data(contentsOf: activeURL) {
             activeSession = try? JSONDecoder().decode(WorkoutSession.self, from: raw)
         }
-        if !data.seeded { seed() }
+        if start.seed { seed() }
+        if outcome.droppedTotal > 0 {
+            pendingDataNotice = DataTexts.droppedItems(outcome.droppedTotal)
+            // Con el original ya a salvo en Copias, se reescribe limpio para avisar una sola vez.
+            if outcome.keptOriginal != nil { saveNow() }
+        }
+        restoreSyncPause()
         applyLaunchArguments()
         applyWidgetActions()
         publishWidgets()
+    }
+
+    /// Con qué datos arranca la app según cómo fue la lectura del archivo, y si se
+    /// siembran los de ejemplo. Con un problema al abrir nunca se siembra encima:
+    /// la app espera a que elijas qué hacer.
+    static func startingData(for outcome: DataLoadOutcome) -> (data: AppData, seed: Bool) {
+        var data = outcome.data ?? AppData()
+        if outcome.problem != nil {
+            data.seeded = true
+            data.onboarded = true
+            return (data, false)
+        }
+        return (data, !data.seeded)
     }
 
     /// Almacén para las pruebas de interfaz (`-uitest`): en memoria y con datos de ejemplo.
@@ -232,7 +415,7 @@ final class AppStore: ObservableObject {
     }
 
     func saveNow() {
-        guard let fileURL, let raw = try? JSONEncoder().encode(data) else { return }
+        guard !writesBlocked, let fileURL, let raw = try? JSONEncoder().encode(data) else { return }
         try? raw.write(to: fileURL, options: .atomic)
         publishWidgets()
     }
@@ -248,11 +431,12 @@ final class AppStore: ObservableObject {
 
     // MARK: Toast / deshacer
 
-    func show(_ message: String, icon: String = "checkmark.circle.fill", undo: (() -> Void)? = nil) {
+    func show(_ message: String, icon: String = "checkmark.circle.fill", duration: TimeInterval = 3.5,
+              undo: (() -> Void)? = nil) {
         toast = Toast(message: message, icon: icon, undo: undo)
         toastTask?.cancel()
         toastTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
             guard !Task.isCancelled else { return }
             self?.toast = nil
         }
@@ -508,12 +692,15 @@ final class AppStore: ObservableObject {
         show("Aplazado a mañana", icon: "arrow.uturn.forward.circle.fill")
     }
 
-    /// Mueve "Mañana" a "Hoy" cuando cambia el día.
-    func rollOverReminders() {
-        let today = Date().startOfDay
-        for i in data.reminders.indices where data.reminders[i].bucket == .tomorrow {
-            if let due = data.reminders[i].dueDate, due <= today {
-                data.reminders[i].bucket = .today
+    /// Mueve "Mañana" a "Hoy" cuando cambia el día. Lo hace la app sola: no cuenta
+    /// como cambio tuyo para la sincronización (ver `automaticChange`).
+    func rollOverReminders(now: Date = Date()) {
+        let today = now.startOfDay
+        automaticChange {
+            for i in data.reminders.indices where data.reminders[i].bucket == .tomorrow {
+                if let due = data.reminders[i].dueDate, due <= today {
+                    data.reminders[i].bucket = .today
+                }
             }
         }
     }

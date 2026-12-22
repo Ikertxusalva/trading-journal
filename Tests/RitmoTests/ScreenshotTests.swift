@@ -87,6 +87,37 @@ final class ScreenshotTests: XCTestCase {
         snap("13-diagnostico", NavigationStack { DiagnosticsView() }, store: store, height: 2400)
     }
 
+    /// Conflicto de sincronización: tarjeta de Inicio y la pregunta con las dos versiones.
+    func testSyncConflict() throws {
+        let store = sampleStore()
+        let fake = FakeSyncTransport()
+        store.syncEnvironment = Diagnostics.syncStore(fake).syncEnvironment
+        let ledger = try XCTUnwrap(store.syncEnvironment?.ledger)
+        var other = store.data
+        other.habits.removeLast()
+        other.events.append(contentsOf: other.events.prefix(3))
+        let cal = Calendar.app
+        let remoteDate = cal.date(bySettingHour: 10, minute: 15, second: 0, of: Date())!
+        let localSince = cal.date(bySettingHour: 9, minute: 2, second: 0, of: Date())!
+        let payload = try XCTUnwrap(SyncService.payload(other))
+        // La hoja vuelve a mirar tu cuenta al abrirse: la cuenta simulada sigue en esa versión.
+        fake.remote = SyncService.Remote(payload: payload, stamp: "s1", updatedAt: remoteDate, device: "iPhone de Iker")
+        ledger.user = Diagnostics.syncUser
+        ledger.stamp = "s0"
+        ledger.digest = "versión anterior"
+        ledger.dirty = true
+        ledger.conflictPayload = payload
+        ledger.conflict = SyncConflict(remoteStamp: "s1", remoteDevice: "iPhone de Iker", remoteDate: remoteDate,
+                                       localSince: localSince, since: remoteDate)
+        store.restoreSyncPause()
+        XCTAssertNotNil(store.syncConflictVersions(), "La pregunta debería tener las dos versiones")
+        snap("14-conflicto-tarjeta", ScrollView { SyncConflictCard().padding() }, store: store, height: 500)
+        snap("15-conflicto-pregunta", SyncConflictSheet(), store: store)
+        store.syncState.paused = SyncPause(remoteFormat: 2, remoteApp: "3.4")
+        store.syncState.conflict = nil
+        snap("16-pausa-tarjeta", ScrollView { SyncPauseCard().padding() }, store: store, height: 500)
+    }
+
     /// Galería con todos los widgets (inicio y pantalla de bloqueo) a su tamaño real.
     func testWidgets() throws {
         let store = sampleStore()

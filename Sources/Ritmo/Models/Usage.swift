@@ -46,7 +46,7 @@ struct HourUsage: Codable, Hashable {
 
 /// Resumen de uso de un día.
 struct UsageDay: Codable, Hashable {
-    var apps: [AppUsage] = []
+    @LossyList var apps: [AppUsage] = []
     /// 24 entradas, una por hora.
     var hourly: [HourUsage] = Array(repeating: HourUsage(), count: 24)
     var pickups = 0
